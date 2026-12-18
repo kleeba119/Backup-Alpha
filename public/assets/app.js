@@ -336,6 +336,40 @@ $('#syncLamixClients', clientBox).onclick = async () => {
   PAGES.payout = async (el, ctx) => {
     let f='today',version=0;
     el.innerHTML=`${backLink()}<div class="card payout-header"><div class="page-toolbar"><div><h2>Payout Report</h2><p class="muted" id="pPeriod"></p></div><div class="toolbar-actions"><button class="btn small ghost" id="pRefresh">${ico('refresh')} Refresh</button><a class="btn small" id="exX" href="#">${ico('download')} Export Excel</a></div></div><div class="inline-form period-tabs">${[['today','Today'],['yesterday','Yesterday'],['week','This Week'],['last_week','Last Week'],['7days','Last 7 Days'],['month','This Month']].map((x)=>`<button class="btn small ${x[0]===f?'active':'ghost'}" data-f="${x[0]}">${x[1]}</button>`).join('')}</div></div><div id="pBody"></div><details class="card payout-extra"><summary>Daily breakdown and CSV export</summary><a class="btn small ghost" id="exC" href="#">${ico('download')} Export CSV</a><div id="pDays"></div></details>`;
+   if (me.role === 'admin') {
+  try {
+    const history = await get('/api/admin/historical-earnings');
+    if (!ctx.alive() || v !== version) return;
+
+    const records = (history.records || []).filter(
+      r => r.day >= d.from && r.day <= d.to
+    );
+
+    $('#pBody', el).insertAdjacentHTML('beforeend', `
+      <div class="card report-card">
+        <h2>Historical Earnings (Archived)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>User</th><th>Date</th><th>Earnings</th></tr>
+            </thead>
+            <tbody>
+              ${records.map(r => `
+                <tr>
+                  <td>${esc(r.username)}</td>
+                  <td>${esc(r.day)}</td>
+                  <td>${money(r.earnings)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `);
+  } catch (e) {
+    console.error('Historical report:', e);
+  }
+}
     const links=()=>{$('#exX',el).href=`/api/export?type=payout&filter=${f}&format=xls`;$('#exC',el).href=`/api/export?type=payout&filter=${f}&format=csv`;};links();
     const load=async()=>{const v=++version,d=await get('/api/payout',{filter:f});if(!ctx.alive()||v!==version)return;$('#pPeriod',el).textContent=`${d.from} to ${d.to}`;
       $('#pBody',el).innerHTML=`<div class="grid cols-2 payout-stats"><div class="card summary-stat"><span class="stat-label">Total OTPs</span><div class="stat-value">${fmt(d.totalN)}</div></div><div class="card summary-stat"><span class="stat-label">Earnings</span><div class="stat-value">$${Number(d.totalEarn||0).toFixed(2)}</div></div></div><div class="card report-card accent-card"><h2>${esc(displayName())}'s Report</h2><div class="table-wrap"><table class="payout-report"><thead><tr><th>User</th><th>Range</th><th>Price</th><th>Qty</th><th class="num">Total (USD)</th></tr></thead><tbody>${d.rows.map((r)=>`<tr><td>${esc(r.user||me.username)}</td><td>${rangeIdentity(r.country,r.range)}</td><td class="numeric">${r.price===undefined?'—':money(r.price)}</td><td class="numeric">${fmt(r.n)}</td><td class="num">${money(r.earn)}</td></tr>`).join('')}</tbody><tfoot><tr class="report-total"><td colspan="3">Total</td><td class="numeric">${fmt(d.totalN)}</td><td class="num">${money(d.totalEarn)}</td></tr></tfoot></table>${d.rows.length?'':'<div class="empty">No OTPs in this period.</div>'}</div></div>`;
