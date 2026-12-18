@@ -2,16 +2,10 @@
 
 ## Design update — 7 December 2026
 
-Already deployed? Start with **UPDATE_README.md**. This update keeps the existing
-primary D1 database configuration and schema. You do not need to create tables
-again to apply the design update.
+Already deployed? Start with **UPDATE_README.md**. The panel database is **Turso** (see TURSO_SETUP.md);
+no tables need to be created again for an update (new columns are added automatically).
 
-The updated layout follows the supplied Alpha Panel screenshots, keeps the
-existing theme choices and notification sounds, and adds admin D1 connection
-status with three optional backup connection slots. Backup setup is documented
-in **docs/D1_BACKUPS.md**.
-
-Purane PHP panel ka naya version jo **Cloudflare Pages (xxx.pages.dev)** par chalta hai. Database **D1** (Cloudflare ka apna) hai,
+Purane PHP panel ka naya version jo **Cloudflare Pages (xxx.pages.dev)** par chalta hai. Database **Turso** hai,
 aap ke PC par kuch nahi chalta aur PC band hone se panel band nahi hota.
 
 ```

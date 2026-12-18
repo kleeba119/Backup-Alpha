@@ -273,3 +273,59 @@ img.flag,
   overflow: hidden !important;
 }
 
+
+/* ============ Login: card in the exact center, button centered ============ */
+body.is-auth #app .auth-wrap { max-width: none; margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px 16px; box-sizing: border-box; }
+body.is-auth #app .login-box { width: 100%; max-width: 410px; margin: 0 auto; }
+body.is-auth #app .login-box .btn { display: block; margin: 18px auto 0; min-width: 150px; text-align: center; }
+
+/* ============ Payout Report / Panel Report: smaller filter buttons ============ */
+#app .payout-header .period-tabs { gap: 6px; margin-top: 12px; }
+#app .payout-header .period-tabs .btn { min-height: 0; height: auto; padding: 4px 9px; font-size: 11px; line-height: 1.3; border-radius: 9px; }
+@media (max-width: 640px) {
+  #app .payout-header .period-tabs .btn { padding: 5px 3px; font-size: 10.5px; }
+}
+
+/* ============ My Numbers: smaller ranges card ============ */
+#app .number-ranges { padding: 12px 14px; }
+#app .number-ranges .page-toolbar { margin-bottom: 8px; }
+#app .number-ranges h2 { font-size: 12.5px; display: flex; align-items: center; gap: 7px; margin: 0; }
+#app .number-ranges .toolbar-title > .ico { width: 15px; height: 15px; }
+#app .number-ranges .badge { font-size: 10px; padding: 1px 8px; }
+#app .number-range-grid { gap: 7px; }
+#app .number-range-grid .range-chip { min-height: 32px; padding: 5px 9px; gap: 6px; font-size: 11px; border-radius: 10px; }
+#app .range-chip .range-identity { gap: 6px; }
+#app .range-chip .range-name { font-size: 11px; }
+#app .range-chip small { font-size: 10px; padding: 0 6px; }
+#app .range-chip .country-code { font-size: 10px; min-width: 30px; line-height: 15px; padding: 0 5px; }
+#app .range-chip .ico { width: 14px; height: 14px; }
+#app .range-chip .range-flag { font-size: 13px; }
+@media (max-width: 900px) {
+  #app #mainContent .number-range-grid { height: 190px !important; }
+  #app #mainContent .number-range-grid > .range-chip { min-height: 33px !important; }
+}
+
+/* ============ "Copied" bubble right above the copied item (0.8 s) ============ */
+.copy-pop { position: fixed; z-index: 3000; pointer-events: none; padding: 3px 10px; border-radius: 8px; font-size: 11px; font-weight: 600; line-height: 1.4; white-space: nowrap; background: var(--a2); color: var(--on-a, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.35); animation: copyPop .8s ease forwards; }
+@keyframes copyPop { 0% { opacity: 0; transform: translateY(5px); } 12% { opacity: 1; transform: none; } 78% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ============ Accounts table actions + Add earning popup ============ */
+td.row-actions { white-space: normal; min-width: 200px; }
+td.row-actions .btn { margin: 2px 4px 2px 0; }
+.earn-btn { background: linear-gradient(135deg, #10b981, #34d399); color: #04251a; border: 0; font-weight: 600; }
+.lb-tag { font-size: 10px; padding: 0 7px; margin-left: 4px; vertical-align: middle; }
+.sms-popup.earn-popup { overflow-y: auto; }
+.sms-popup.earn-popup .earn-card { width: min(460px, 100%); max-height: 94vh; overflow-y: auto; margin: 0; padding: 16px; }
+.earn-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.earn-head h2 { margin: 0; font-size: 15px; }
+.earn-sub { margin: 6px 0 0; font-size: 12px; }
+.earn-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.earn-tabs .btn { min-height: 0; height: auto; padding: 4px 9px; font-size: 11px; border-radius: 9px; margin: 0; }
+.earn-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.earn-stats > div { border: 1px solid var(--border); background: var(--glass); border-radius: 12px; padding: 8px 12px; }
+.earn-stats span { display: block; font-size: 11px; color: var(--muted); }
+.earn-stats b { font-size: 16px; }
+.earn-table { max-height: 190px; overflow-y: auto; margin-bottom: 12px; }
+.earn-form { display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 12px; }
+.earn-form label { font-size: 12px; margin-top: 6px; }
+.earn-form .btn { margin-top: 12px; }

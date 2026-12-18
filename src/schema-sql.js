@@ -7,7 +7,7 @@ export const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)",
  "CREATE TABLE IF NOT EXISTS ranges ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, country TEXT NOT NULL DEFAULT '', operator TEXT NOT NULL DEFAULT '', price REAL NOT NULL DEFAULT 0, lamix_id TEXT, requested_at INTEGER, pool_avail INTEGER NOT NULL DEFAULT 0 )",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_ranges_lid ON ranges(lamix_id)",
- "CREATE TABLE IF NOT EXISTS numbers ( id INTEGER PRIMARY KEY AUTOINCREMENT, range_id INTEGER NOT NULL, phone TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'available', allocated_to INTEGER, agent_id INTEGER, lamix_ref TEXT, sms_count INTEGER NOT NULL DEFAULT 0, last_sms_at INTEGER )",
+ "CREATE TABLE IF NOT EXISTS numbers ( id INTEGER PRIMARY KEY AUTOINCREMENT, range_id INTEGER NOT NULL, phone TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'available', allocated_to INTEGER, agent_id INTEGER, lamix_ref TEXT, sms_count INTEGER NOT NULL DEFAULT 0, last_sms_at INTEGER, seen_at INTEGER )",
  "CREATE INDEX IF NOT EXISTS idx_numbers_pool ON numbers(range_id, status, agent_id)",
  "CREATE INDEX IF NOT EXISTS idx_numbers_owner ON numbers(allocated_to, range_id)",
  "CREATE TABLE IF NOT EXISTS user_rates (user_id INTEGER NOT NULL, range_id INTEGER NOT NULL, price REAL NOT NULL, PRIMARY KEY (user_id, range_id))",

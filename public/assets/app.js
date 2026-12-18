@@ -71,7 +71,7 @@
   const NAV = {
     user: [['dashboard', 'Dashboard', 'dashboard'], ['payout', 'Payout Report', 'chart'], ['allocate', 'Self Allocate', 'sparkles'], ['inbox', 'SMS Inbox', 'mail'], ['numbers', 'My Numbers', 'signal'], ['cli', 'CLI Lookup', 'search'], ['transfer', 'Transfer Numbers', 'swap'], ['leaderboard', 'Leaderboard', 'trophy'], ['settings', 'My Settings', 'user']],
     agent: [['dashboard', 'Dashboard', 'dashboard'], ['team', 'My Team', 'users'], ['payout', 'Payout Report', 'chart'], ['allocate', 'Self Allocate', 'sparkles'], ['inbox', 'SMS Inbox', 'mail'], ['numbers', 'My Numbers', 'signal'], ['cli', 'CLI Lookup', 'search'], ['settings', 'My Settings', 'user']],
-    admin: [['dashboard', 'Admin Dashboard', 'dashboard'], ['agents', 'Agents', 'users'], ['ranges', 'Lamix Numbers', 'plug'], ['allocation', 'Allocation', 'sparkles'], ['syncRanges', 'Sync Ranges', 'refresh'], ['priceSet', 'Price Set', 'chart'], ['panelReport', 'Panel Report', 'chart'], ['live', 'Live OTP', 'message'], ['lamix', 'Settings', 'settings'], ['settings', 'My Settings', 'user']],
+    admin: [['dashboard', 'Admin Dashboard', 'dashboard'], ['agents', 'Agents', 'users'], ['accounts', 'Agents and Users', 'users'], ['ranges', 'Lamix Numbers', 'plug'], ['allocation', 'Allocation', 'sparkles'], ['syncRanges', 'Sync Ranges', 'refresh'], ['priceSet', 'Price Set', 'chart'], ['panelReport', 'Panel Report', 'chart'], ['live', 'Live OTP', 'message'], ['lamix', 'Lamix API', 'settings'], ['settings', 'My Settings', 'user']],
   };
   function shell() {
     document.body.className = 'has-shell role-' + me.role;
@@ -133,7 +133,18 @@
   /** event delegation: one listener per page, survives redraws of its children */
   const on = (el, type, sel, fn) => { const handler = (e) => { const t = e.target.closest(sel); if (t && el.contains(t)) fn(e, t); }; el.addEventListener(type, handler); cleanups.push(() => el.removeEventListener(type, handler)); };
   const backLink = () => '<a class="page-back" href="#/dashboard">← Back to Dashboard</a>';
-  async function copyText(value) {
+  /** small "Copied" bubble right above the tapped element; floats (position:fixed) so it takes no space */
+  function copyPop(anchor) {
+    if (!anchor || !anchor.getBoundingClientRect) return false;
+    const r = anchor.getBoundingClientRect(), p = document.createElement('div');
+    p.className = 'copy-pop'; p.textContent = 'Copied'; document.body.appendChild(p);
+    const w = p.offsetWidth, h = p.offsetHeight;
+    p.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+    p.style.top = Math.max(6, r.top - h - 6) + 'px';
+    setTimeout(() => p.remove(), 800);
+    return true;
+  }
+  async function copyText(value, anchor) {
     if (!value) return;
     if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
     else {
@@ -142,7 +153,7 @@
       const copied = document.execCommand('copy'); field.remove();
       if (!copied) throw new Error('Copy is unavailable in this browser. Select and copy the number manually.');
     }
-    ok('Copied to clipboard.');
+    if (!copyPop(anchor)) toast('Copied', '', 'ok');
   }
   const countryInfo = (country, name = '') => {
     if (window.AlphaCountries && typeof window.AlphaCountries.country === 'function') return window.AlphaCountries.country(country,name);
@@ -213,7 +224,7 @@ $('#syncLamixClients', clientBox).onclick = async () => {
         btn.textContent = 'Sync Clients';
     }
 };
-      const data = await usersView($('#usersBox', el));
+      const data = await usersView($('#usersBox', el), me, { part: 'forms' });
       if (!ctx.alive()) return;
       setLive('allocated', data.users.reduce((n, u) => n + Number(u.nums || 0), 0), 0);
       await adminRangesView($('#dashboardRanges', el), ctx);
@@ -253,8 +264,8 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     const saveCleared=()=>{try{localStorage.setItem(clearKey,JSON.stringify([...cleared]));}catch(_){}};
     const selected=new Set(),available=await get('/api/ranges');if(!ctx.alive())return;
     const owned=available.ranges.filter((r)=>r.mine>0),ownedCount=owned.reduce((n,r)=>n+r.mine,0);
-    el.innerHTML=`${backLink()}<div class="card number-ranges accent-card"><div class="page-toolbar"><div class="toolbar-title">${ico('signal')}<h2>Ranges <span class="badge" id="nRangeSummary">${owned.length} ranges · ${fmt(ownedCount)} numbers</span></h2></div></div><div class="number-range-grid"><button class="range-chip active" data-range="0">${ico('star')}<span>All ranges</span><small>${fmt(ownedCount)}</small></button><button class="range-chip locked" data-range="locked">${ico('lock')}<span>Locked</span><small id="nLockedTotal">0</small></button>${owned.map((r)=>`<button class="range-chip" data-range="${r.id}" title="${esc(r.name)}">${rangeIdentity(r.country,r.name)}<small>${fmt(r.mine)}</small></button>`).join('')}</div></div>
-      <div class="card number-toolbar"><div class="toolbar-title">${ico('signal')}<h2>Numbers<span id="nName"></span> <span class="badge" id="nTot">0</span></h2></div><div class="toolbar-actions"><input id="nq" placeholder="Search number..." inputmode="numeric" aria-label="Search number"><label class="check-inline hide-used"><input id="nHide" type="checkbox"> Hide used</label>${[1,2,3].map((n)=>`<button class="btn small ghost format-toggle" data-trim="${n}" aria-pressed="false" title="Remove ${n} leading digit${n>1?'s':''}">-${n}</button>`).join('')}<button class="btn small ghost format-toggle" id="nPlus" aria-pressed="false" title="Add + before numbers">+</button><button class="btn small ghost" id="nTools">${ico('copy')} Copy tools</button><button class="btn small" id="nCopyAll">${ico('copy')} Copy all</button></div><div class="number-copy-tools" id="nCopyTools" hidden><button class="btn small ghost" id="nResetUsed">Mark shown as fresh</button><p class="muted">The -1 / -2 / -3 and + buttons change displayed and copied numbers. Your full allocated numbers stay saved.</p></div></div>
+    el.innerHTML=`${backLink()}<div class="card number-ranges accent-card"><div class="page-toolbar"><div class="toolbar-title">${ico('hotspot')}<h2>Ranges <span class="badge" id="nRangeSummary">${owned.length} ranges · ${fmt(ownedCount)} numbers</span></h2></div></div><div class="number-range-grid"><button class="range-chip active" data-range="0">${ico('star')}<span>All ranges</span><small>${fmt(ownedCount)}</small></button><button class="range-chip locked" data-range="locked">${ico('lock')}<span>Locked</span><small id="nLockedTotal">0</small></button>${owned.map((r)=>`<button class="range-chip" data-range="${r.id}" title="${esc(r.name)}">${rangeIdentity(r.country,r.name)}<small>${fmt(r.mine)}</small></button>`).join('')}</div></div>
+      <div class="card number-toolbar"><div class="toolbar-title">${ico('hotspot')}<h2>Numbers<span id="nName"></span> <span class="badge" id="nTot">0</span></h2></div><div class="toolbar-actions"><input id="nq" placeholder="Search number..." inputmode="numeric" aria-label="Search number"><label class="check-inline hide-used"><input id="nHide" type="checkbox"> Hide used</label>${[1,2,3].map((n)=>`<button class="btn small ghost format-toggle" data-trim="${n}" aria-pressed="false" title="Remove ${n} leading digit${n>1?'s':''}">-${n}</button>`).join('')}<button class="btn small ghost format-toggle" id="nPlus" aria-pressed="false" title="Add + before numbers">+</button><button class="btn small ghost" id="nTools">${ico('copy')} Copy tools</button><button class="btn small" id="nCopyAll">${ico('copy')} Copy all</button></div><div class="number-copy-tools" id="nCopyTools" hidden><button class="btn small ghost" id="nResetUsed">Mark shown as fresh</button><p class="muted">The -1 / -2 / -3 and + buttons change displayed and copied numbers. Your full allocated numbers stay saved.</p></div></div>
       <div class="card number-results accent-card"><div class="page-toolbar"><label class="check-inline"><input id="nAll" type="checkbox"> <span id="nSelected">Select all shown</span></label><div class="number-tabs">${[['all','All'],['fresh','Fresh'],['used','Used'],['received','Received']].map(([v,l])=>`<button class="btn small ${v==='all'?'active':'ghost'}" data-tab="${v}">${l}</button>`).join('')}</div></div><div id="nSelectionBar" class="number-selection-bar" hidden><span id="nSelectionCount"></span>${me.role==='user'?'<input id="nTransferTo" placeholder="Username to transfer to..." aria-label="Transfer selected numbers to username" autocomplete="off"><button class="btn small selection-action transfer" id="nTransferSelected" disabled>Transfer</button>':''}<button class="btn small selection-action copy" id="nCopySelected">${ico('copy')} Copy selected</button><button class="btn small selection-action lock" id="nLockSelected">${ico('lock')} Lock selected</button><button class="btn small selection-action unlock" id="nUnlockSelected">${ico('unlock')} Unlock</button><button class="btn small selection-action clear-hl" id="nClearHighlight">Clear Highlight</button><button class="btn small selection-action revoke" id="nRevokeSelected">${ico('trash')} Revoke to ${me.parent_id?'agent stock':'master pool'}</button><button class="selection-clear" id="nClearSelected" aria-label="Clear selection">×</button></div><div id="nBody"></div><div id="nPager"></div></div>`;
     const displayed=(phone)=>(plus?'+':'')+String(phone).replace(/\D/g,'').slice(trim);
     const formatButtons=()=>{ $$('[data-trim]',el).forEach((b)=>{const active=+b.dataset.trim===trim;b.classList.toggle('active',active);b.classList.toggle('ghost',!active);b.setAttribute('aria-pressed',String(active));});const b=$('#nPlus',el);b.classList.toggle('active',plus);b.classList.toggle('ghost',!plus);b.setAttribute('aria-pressed',String(plus));try{localStorage.setItem(formatKey,JSON.stringify({trim,plus}));}catch(_){} };
@@ -263,7 +274,7 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     const filters=()=>({tab,q,range_id:range,hide_used:hideUsed?1:0,locked:locked?1:0});
     const load=async()=>{const version=++loadVersion,d=await get('/api/my-numbers',{page,...filters()});if(!ctx.alive()||version!==loadVersion)return;page=d.page;rows=d.rows;total=d.total;selected.clear();$('#nTot',el).textContent=fmt(total);$('#nLockedTotal',el).textContent=fmt(d.lockedTotal||0);$('#nPager',el).innerHTML=pager(d.page,d.pages);draw();};
     const saveState=async(ids,state)=>{for(let i=0;i<ids.length;i+=500)await post('/api/my-numbers/state',{ids:ids.slice(i,i+500),...state});};
-    const copyRows=async(items)=>{if(!items.length)throw new Error('There are no numbers to copy.');await copyText(items.map((r)=>displayed(r.phone)).join('\n'));try{await saveState(items.map((r)=>r.id),{used:true});}catch(e){throw new Error('Numbers copied, but the Used status could not be saved: '+e.message);}const ids=new Set(items.map((r)=>r.id));ids.forEach((id)=>cleared.delete(id));saveCleared();rows.forEach((r)=>{if(ids.has(r.id))r.used=true;});if(ctx.alive()){draw();if(hideUsed||tab==='fresh')await load();}};
+    const copyRows=async(items,anchor)=>{if(!items.length)throw new Error('There are no numbers to copy.');await copyText(items.map((r)=>displayed(r.phone)).join('\n'),anchor);try{await saveState(items.map((r)=>r.id),{used:true});}catch(e){throw new Error('Numbers copied, but the Used status could not be saved: '+e.message);}const ids=new Set(items.map((r)=>r.id));ids.forEach((id)=>cleared.delete(id));saveCleared();rows.forEach((r)=>{if(ids.has(r.id))r.used=true;});if(ctx.alive()){draw();if(hideUsed||tab==='fresh')await load();}};
     formatButtons();await load();
     let timer;$('#nq',el).oninput=(e)=>{clearTimeout(timer);const value=e.target.value.trim();timer=setTimeout(()=>{q=value;page=1;load().catch(bad);},300);};cleanups.push(()=>clearTimeout(timer));
     on(el,'click','[data-trim]',(e,b)=>{const n=+b.dataset.trim;trim=trim===n?0:n;formatButtons();draw();});
@@ -272,12 +283,12 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     on(el,'click','[data-tab]',(e,b)=>{tab=b.dataset.tab;page=1;$$('[data-tab]',el).forEach((x)=>x.className='btn small '+(x===b?'active':'ghost'));load().catch(bad);});
     on(el,'click','[data-range]',(e,b)=>{locked=b.dataset.range==='locked';range=locked?0:+b.dataset.range;page=1;$$('[data-range]',el).forEach((x)=>x.classList.toggle('active',x===b));$('#nName',el).textContent=locked?' · Locked':range?' · '+b.title:'';load().catch(bad);});
     on(el,'click','[data-p]',(e,b)=>{page=+b.dataset.p;load().catch(bad);});
-    on(el,'click','[data-copy-id]',(e,b)=>act(b,()=>copyRows(rows.filter((r)=>r.id===+b.dataset.copyId))));
+    on(el,'click','[data-copy-id]',(e,b)=>act(b,()=>copyRows(rows.filter((r)=>r.id===+b.dataset.copyId),b)));
     on(el,'change','[data-select]',(e,b)=>{b.checked?selected.add(+b.dataset.select):selected.delete(+b.dataset.select);updateSelection();});
     $('#nAll',el).onchange=(e)=>{rows.forEach((r)=>e.target.checked?selected.add(r.id):selected.delete(r.id));updateSelection();};
     $('#nClearHighlight',el).onclick=()=>{const used=rows.filter((r)=>selected.has(r.id)&&r.used);if(!used.length)return ok('No used numbers selected.');used.forEach((r)=>cleared.add(r.id));saveCleared();selected.clear();draw();ok('Highlight cleared. Used status is unchanged.');};
     $('#nClearSelected',el).onclick=()=>{selected.clear();updateSelection();};
-    $('#nCopySelected',el).onclick=(e)=>act(e.currentTarget,()=>copyRows(rows.filter((r)=>selected.has(r.id))));
+    $('#nCopySelected',el).onclick=(e)=>{const b=e.currentTarget;return act(b,()=>copyRows(rows.filter((r)=>selected.has(r.id)),b));};
     const refreshRanges=async()=>{const d=await get('/api/ranges');if(!ctx.alive())return;const mine=d.ranges.filter((r)=>r.mine>0),count=mine.reduce((n,r)=>n+r.mine,0);if(range&&!mine.some((r)=>r.id===range)){range=0;$('#nName',el).textContent='';}$('#nRangeSummary',el).textContent=`${mine.length} ranges · ${fmt(count)} numbers`;$('.number-range-grid',el).innerHTML=`<button class="range-chip ${!range&&!locked?'active':''}" data-range="0">${ico('star')}<span>All ranges</span><small>${fmt(count)}</small></button><button class="range-chip locked ${locked?'active':''}" data-range="locked">${ico('lock')}<span>Locked</span><small id="nLockedTotal">0</small></button>${mine.map((r)=>`<button class="range-chip ${range===r.id?'active':''}" data-range="${r.id}" title="${esc(r.name)}">${rangeIdentity(r.country,r.name)}<small>${fmt(r.mine)}</small></button>`).join('')}`;await load();};
     if(me.role==='user'){$('#nTransferTo',el).oninput=updateSelection;$('#nTransferSelected',el).onclick=(e)=>act(e.currentTarget,async()=>{const chosen=rows.filter((r)=>selected.has(r.id)),username=$('#nTransferTo',el).value.trim();if(!chosen.length||!username)throw new Error('Select numbers and enter a username.');if(chosen.some((r)=>r.locked))throw new Error('Unlock selected numbers before transfer.');if(!confirm(`Transfer ${chosen.length} selected number(s) to ${username}?`))return;const r=await post('/api/transfer',{username,ids:chosen.map((r)=>r.id)});ok(r.msg);noticeWarning(r);$('#nTransferTo',el).value='';selected.clear();await refreshRanges();});}
     $('#nRevokeSelected',el).onclick=(e)=>act(e.currentTarget,async()=>{const chosen=rows.filter((r)=>selected.has(r.id));if(!chosen.length)throw new Error('Select numbers first.');if(chosen.some((r)=>r.locked))throw new Error('Unlock selected numbers before revoking them.');const destination=me.parent_id?'your agent’s stock':'the master pool';if(!confirm(`Revoke ${chosen.length} selected number(s) to ${destination}? You will no longer own these numbers.`))return;const r=await post('/api/my-numbers/revoke',{ids:chosen.map((r)=>r.id)});ok(r.msg);noticeWarning(r);selected.clear();await refreshRanges();});
@@ -286,7 +297,7 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     const lockSelected=async(value)=>{const ids=rows.filter((r)=>selected.has(r.id)).map((r)=>r.id);if(!ids.length)throw new Error('Select numbers first.');await saveState(ids,{locked:value});await load();ok(value?'Selected numbers locked.':'Selected numbers unlocked.');};
     $('#nLockSelected',el).onclick=(e)=>act(e.currentTarget,()=>lockSelected(true));$('#nUnlockSelected',el).onclick=(e)=>act(e.currentTarget,()=>lockSelected(false));
     on(el,'click','[data-lock]',(e,b)=>act(b,async()=>{const r=rows.find((x)=>x.id===+b.dataset.lock);if(!r)return;await saveState([r.id],{locked:!r.locked});await load();}));
-    $('#nCopyAll',el).onclick=(e)=>act(e.currentTarget,async()=>{if(!total)throw new Error('There are no numbers to copy.');if(total>10000)throw new Error('Choose a range or prefix with at most 10,000 numbers.');const filter=filters(),out=[];for(let p=1;p<=Math.ceil(total/100);p++){const d=await get('/api/my-numbers',{...filter,page:p});out.push(...d.rows);}await copyRows(out);});
+    $('#nCopyAll',el).onclick=(e)=>{const btn=e.currentTarget;return act(btn,async()=>{if(!total)throw new Error('There are no numbers to copy.');if(total>10000)throw new Error('Choose a range or prefix with at most 10,000 numbers.');const filter=filters(),out=[];for(let p=1;p<=Math.ceil(total/100);p++){const d=await get('/api/my-numbers',{...filter,page:p});out.push(...d.rows);}await copyRows(out,btn);});};
     ctx.onOtp(()=>{if(!selected.size)load().catch(()=>{});});
   };
 
@@ -322,7 +333,7 @@ $('#syncLamixClients', clientBox).onclick = async () => {
       box.onclick = async (ev) => {
         const action = ev.target.closest('[data-a]');
         if (ev.target === box || (action && action.dataset.a === 'close')) return close();
-        if (action) try { await copyText(message); close(); } catch (err) { bad(err); }
+        if (action) try { await copyText(message, action); close(); } catch (err) { bad(err); }
       };
       window.addEventListener('hashchange', close);
       document.body.appendChild(box);
@@ -414,39 +425,43 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     });
   };
 
-  async function usersView(box) {
+  async function usersView(box, _me, opts) {
+    const part = (opts && opts.part) || 'all', showForms = part !== 'table', showTable = part !== 'forms';
     const isAdmin = me.role === 'admin';
     let users = (await get('/api/users')).users;
     const ranges = isAdmin ? (await get('/api/admin/ranges')).ranges : (await get('/api/stock')).stock.map((s) => ({ id: s.range_id, name: s.name, pool_avail: s.n }));
     const agents = users.filter((u) => u.role === 'agent');
     const draw = () => {
-      $('#uRows', box).innerHTML = users.map((u) => `<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}</td><td><span class="pill">${u.role}</span></td><td>${esc(u.agent_name || '-')}</td><td>${money(u.balance)}</td><td>${u.nums}</td><td>${u.today}</td>
+      if (showTable) $('#uRows', box).innerHTML = users.map((u) => `<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}${u.lb_hidden?' <span class="pill bad lb-tag" title="Fully hidden from the leaderboard">LB hidden</span>':''}</td><td><span class="pill">${u.role}</span></td><td>${esc(u.agent_name || '-')}</td><td>${money(u.balance)}</td><td>${u.nums}</td><td>${u.today}</td>
         <td><button class="btn small ghost" data-a="toggle" ${u.id===me.id||u.can_toggle===false?'disabled title="Your current account stays active"':''}>${u.is_active ? 'Active' : 'Disabled'}</button></td>
-        <td style="white-space:nowrap">${u.role!=='admin'?'<button class="btn small ghost" data-a="rates">Rates</button> ':''}<button class="btn small ghost" data-a="rename">Rename</button> <button class="btn small ghost" data-a="reset_password">Password</button> <button class="btn small danger" data-a="delete" ${u.id===me.id||u.can_delete===false?'disabled title="You cannot delete your current account"':''}>Delete</button></td></tr>`).join('');
-      $('#uCount', box).textContent = users.length;
+        <td class="row-actions">${isAdmin&&u.role!=='admin'?'<button class="btn small earn-btn" data-a="earn">+ Add earning</button> ':''}${u.role!=='admin'?'<button class="btn small ghost" data-a="rates">Rates</button> ':''}${isAdmin&&u.role==='user'?`<button class="btn small ghost" data-a="lb">${u.lb_hidden?'Show LB':'Hide LB'}</button> `:''}<button class="btn small ghost" data-a="rename">Rename</button> <button class="btn small ghost" data-a="reset_password">Password</button> <button class="btn small danger" data-a="delete" ${u.id===me.id||u.can_delete===false?'disabled title="You cannot delete your current account"':''}>Delete</button></td></tr>`).join('');
+      if (showTable) $('#uCount', box).textContent = users.length;
+      if (!showForms) return;
       const opt = users.filter((u)=>u.role!=='admin').map((u) => `<option value="${u.id}">${esc(u.username)} (${u.role})</option>`).join('');
       $('#alTo', box).innerHTML = '<option value="">Select account</option>' + opt; $('#rvFrom', box).innerHTML = '<option value="">account</option>' + opt;
       if(isAdmin){const a=$('#cuA',box),v=a.value;a.innerHTML='<option value="0">- none (direct user) -</option>'+users.filter((u)=>u.role==='agent').map((u)=>`<option value="${u.id}">${esc(u.username)}</option>`).join('');if([...a.options].some((o)=>o.value===v))a.value=v;}
     };
-    box.innerHTML = `<div class="grid cols-2 admin-forms">
+    box.innerHTML = `${showForms ? `<div class="grid cols-2 admin-forms">
       <div class="card"><h2>Create ${isAdmin ? 'account' : 'team user'}</h2><label>Username</label><input id="cuN" autocomplete="off"><label>Password</label><input id="cuP" type="password" autocomplete="new-password">
         ${isAdmin ? `<label>Role</label><select id="cuR"><option value="user">User</option><option value="agent">Agent (sub-admin)</option><option value="admin">Admin</option></select><label>Put user under agent (optional)</label><select id="cuA"><option value="0">- none (direct user) -</option>${agents.map((a) => `<option value="${a.id}">${esc(a.username)}</option>`).join('')}</select>` : ''}
         <button class="btn" id="cuGo" type="button">Create</button></div>
       <div class="card"><h2>Allocate numbers</h2><label>Range${isAdmin ? '' : ' (your stock)'}</label><select id="alR"><option value="">Select range</option>${ranges.filter((r) => !isAdmin || r.pool_avail >= 0).map((r) => `<option value="${r.id}">${esc(r.name)} (${r.pool_avail} free)</option>`).join('')}</select>
         <label>To (user or agent)</label><select id="alTo"></select><label>Quantity</label><input id="alQ" type="number" value="10" min="1" max="2000"><button class="btn" id="alGo" type="button">Allocate</button>
         <hr style="opacity:.15;margin:16px 0"><h3>Take numbers back</h3><div class="inline-form"><div><select id="rvFrom"></select></div><div><select id="rvR"><option value="">range</option>${ranges.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div><div><input id="rvQ" type="number" value="10" min="1"></div><button class="btn small danger" id="rvGo" type="button">Take back</button></div></div></div>
-      ${isAdmin ? `<div class="card panel-name-card accent-card"><label for="panelNameInput">Panel name</label><div class="inline-form"><div><input id="panelNameInput" value="${esc(cfg.panelName)}" maxlength="50"></div><button class="btn small" id="panelNameSave">Save</button></div></div>` : ''}
-      <div class="card users-card"><h2>${isAdmin ? 'All accounts — Admins, Agents &amp; Users' : 'My team'} <span class="badge" id="uCount">0</span></h2><div class="table-wrap"><table><thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Under</th><th>Balance</th><th>Numbers</th><th>OTP today</th><th>Status</th><th>Actions</th></tr></thead><tbody id="uRows"></tbody></table></div></div><div id="ratesBox"></div>`;
+      ${isAdmin ? `<div class="card panel-name-card accent-card"><label for="panelNameInput">Panel name</label><div class="inline-form"><div><input id="panelNameInput" value="${esc(cfg.panelName)}" maxlength="50"></div><button class="btn small" id="panelNameSave">Save</button></div></div>` : ''}` : ''}
+      ${showTable ? `<div class="card users-card"><h2>${isAdmin ? 'All accounts — Admins, Agents &amp; Users' : 'My team'} <span class="badge" id="uCount">0</span></h2><div class="table-wrap"><table><thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Under</th><th>Balance</th><th>Numbers</th><th>OTP today</th><th>Status</th><th>Actions</th></tr></thead><tbody id="uRows"></tbody></table></div></div><div id="ratesBox"></div>` : ''}`;
     draw();
     const refresh = async () => { users = (await get('/api/users')).users; draw(); if(isAdmin) setLive('allocated',users.reduce((n,u) => n + Number(u.nums || 0),0),0); };
-    if(isAdmin) $('#panelNameSave',box).onclick=(e)=>act(e.currentTarget,async()=>{const name=$('#panelNameInput',box).value.trim();if(!name)throw new Error('Enter a panel name.');const r=await post('/api/admin/settings',{panel_name:name});cfg.panelName=name;$('.logo-name').textContent=name;baseTitle=$('#pageTitle').textContent+' - '+name;applyTitle();ok(r.msg);});
-    if(isAdmin)$('#cuR',box).onchange=()=>{const agent=$('#cuA',box);agent.disabled=$('#cuR',box).value!=='user';if(agent.disabled)agent.value='0';};
-    $('#cuGo', box).onclick = (e) => act(e.target, async () => { const r = await post('/api/users', { username: $('#cuN', box).value.trim(), password: $('#cuP', box).value, role: isAdmin ? $('#cuR', box).value : 'user', parent_id: isAdmin ? +$('#cuA', box).value : 0 }); $('#cuN', box).value = $('#cuP', box).value = ''; ok(r.msg); await refresh(); });
-    $('#alGo', box).onclick = (e) => act(e.target, async () => { const r = await post('/api/allocate-to', { range_id: +$('#alR', box).value, target_id: +$('#alTo', box).value, qty: +$('#alQ', box).value }); ok(r.msg); noticeWarning(r); await refresh(); });
-    $('#rvGo', box).onclick = (e) => act(e.target, async () => { if (!confirm('Take these numbers back?')) return; const r = await post('/api/revoke', { range_id: +$('#rvR', box).value, from_id: +$('#rvFrom', box).value, qty: +$('#rvQ', box).value }); ok(r.msg); noticeWarning(r); await refresh(); });
+    if(isAdmin&&showForms) $('#panelNameSave',box).onclick=(e)=>act(e.currentTarget,async()=>{const name=$('#panelNameInput',box).value.trim();if(!name)throw new Error('Enter a panel name.');const r=await post('/api/admin/settings',{panel_name:name});cfg.panelName=name;$('.logo-name').textContent=name;baseTitle=$('#pageTitle').textContent+' - '+name;applyTitle();ok(r.msg);});
+    if(isAdmin&&showForms)$('#cuR',box).onchange=()=>{const agent=$('#cuA',box);agent.disabled=$('#cuR',box).value!=='user';if(agent.disabled)agent.value='0';};
+    if (showForms) $('#cuGo', box).onclick = (e) => act(e.target, async () => { const r = await post('/api/users', { username: $('#cuN', box).value.trim(), password: $('#cuP', box).value, role: isAdmin ? $('#cuR', box).value : 'user', parent_id: isAdmin ? +$('#cuA', box).value : 0 }); $('#cuN', box).value = $('#cuP', box).value = ''; ok(r.msg); await refresh(); });
+    if (showForms) $('#alGo', box).onclick = (e) => act(e.target, async () => { const r = await post('/api/allocate-to', { range_id: +$('#alR', box).value, target_id: +$('#alTo', box).value, qty: +$('#alQ', box).value }); ok(r.msg); noticeWarning(r); await refresh(); });
+    if (showForms) $('#rvGo', box).onclick = (e) => act(e.target, async () => { if (!confirm('Take these numbers back?')) return; const r = await post('/api/revoke', { range_id: +$('#rvR', box).value, from_id: +$('#rvFrom', box).value, qty: +$('#rvQ', box).value }); ok(r.msg); noticeWarning(r); await refresh(); });
     on(box, 'click', '[data-a]', (e, b) => {
       const id = +b.closest('tr').dataset.id, u = users.find((x) => x.id === id), a = b.dataset.a;
       if (a === 'rates') return ratesPanel(box, u).catch(bad);
+      if (a === 'earn') return earningModal(u, refresh);
+      if (a === 'lb') return act(b, async () => { const r = await post('/api/user-action', { action: u.lb_hidden ? 'lb_show' : 'lb_hide', user_id: id }); ok(r.msg); await refresh(); });
       let value = '';
       if (a === 'rename') { value = prompt('New username', u.username); if (!value) return; }
       if (a === 'reset_password') { value = prompt('New password (min 6 characters) for ' + u.username); if (!value) return; }
@@ -472,6 +487,60 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     });
   }
 
+  /* ---- Admin: "Agents and Users" = the All accounts table (moved here from the Admin Dashboard) ---- */
+  PAGES.accounts = async (el, ctx) => {
+    el.innerHTML = `${backLink()}<div id="usersBox"></div>`;
+    await usersView($('#usersBox', el), me, { part: 'table' });
+  };
+
+  /* ---- Admin: add an earning by hand (popup looks like the payout report: Today / Yesterday / 7 Days / This Week / This Month) ---- */
+  async function earningModal(u, onDone) {
+    let f = 'today', d = null, ver = 0;
+    const tabs = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7days', '7 Days'], ['week', 'This Week'], ['month', 'This Month']];
+    const box = document.createElement('div'); box.className = 'sms-popup earn-popup';
+    box.innerHTML = `<div class="card earn-card" role="dialog" aria-modal="true" aria-label="Add earning">
+      <div class="earn-head"><h2>Add earning · ${esc(u.username)}</h2><button class="btn small ghost" data-x="1">Close</button></div>
+      <p class="muted earn-sub">${esc(u.role)} · Balance <b id="eBal">${money(u.balance)}</b> <span id="ePeriod"></span></p>
+      <div class="period-tabs earn-tabs">${tabs.map((t) => `<button class="btn small ${t[0] === f ? 'active' : 'ghost'}" data-f="${t[0]}">${t[1]}</button>`).join('')}</div>
+      <div class="earn-stats"><div><span>Total OTPs</span><b id="eN">0</b></div><div><span>Earnings</span><b id="eE">$0.0000</b></div></div>
+      <div class="table-wrap earn-table"><table class="payout-report"><thead><tr><th>Range</th><th>Price</th><th>Qty</th><th class="num">Total</th></tr></thead><tbody id="eRows"></tbody></table></div>
+      <div class="earn-form">
+        <label for="eAmt">Earning to add ($)</label><input id="eAmt" type="number" step="any" inputmode="decimal" placeholder="e.g. 5.25">
+        <label for="eDay">Counts on date</label><input id="eDay" type="date">
+        <label for="eQty">OTP count (optional)</label><input id="eQty" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+        <label for="eNote">Note (optional)</label><input id="eNote" maxlength="60" placeholder="Manual earning">
+        <button class="btn" id="eGo" type="button">Add earning</button>
+      </div></div>`;
+    const close = () => { box.remove(); window.removeEventListener('hashchange', close); };
+    window.addEventListener('hashchange', close);
+    document.body.appendChild(box);
+    const load = async (resetDate) => {
+      const v = ++ver, r = await get('/api/admin/user-payout', { user_id: u.id, filter: f });
+      if (v !== ver || !box.isConnected) return;
+      d = r;
+      $('#ePeriod', box).textContent = `· ${r.from === r.to ? r.from : r.from + ' to ' + r.to}`;
+      $('#eN', box).textContent = fmt(r.totalN); $('#eE', box).textContent = money(r.totalEarn);
+      $('#eRows', box).innerHTML = r.rows.map((x) => `<tr><td>${rangeIdentity(x.country, x.range)}</td><td class="numeric">${x.price === undefined ? '—' : money(x.price)}</td><td class="numeric">${fmt(x.n)}</td><td class="num">${money(x.earn)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No earnings in this period.</div></td></tr>';
+      const day = $('#eDay', box); day.max = r.today; if (resetDate) day.value = r.from;
+      $('#eBal', box).textContent = money(r.user.balance);
+    };
+    box.onclick = (e) => {
+      if (e.target === box || e.target.closest('[data-x]')) return close();
+      const t = e.target.closest('[data-f]');
+      if (t) { f = t.dataset.f; $$('[data-f]', box).forEach((x) => { const on = x === t; x.classList.toggle('active', on); x.classList.toggle('ghost', !on); }); load(true).catch(bad); }
+    };
+    $('#eGo', box).onclick = (e) => act(e.currentTarget, async () => {
+      const amount = parseFloat($('#eAmt', box).value);
+      if (!Number.isFinite(amount) || amount === 0) throw new Error('Enter the earning amount.');
+      const r = await post('/api/admin/manual-earning', { user_id: u.id, amount, day: $('#eDay', box).value, qty: +$('#eQty', box).value || 0, note: $('#eNote', box).value.trim() });
+      ok(r.msg); u.balance = r.balance;
+      $('#eAmt', box).value = $('#eQty', box).value = $('#eNote', box).value = '';
+      await load(false);
+      if (onDone) await onDone();
+    });
+    await load(true).catch(bad);
+  }
+
   /* ---- Admin: agents, ranges and the master pool use the existing business APIs. ---- */
   PAGES.agents = async (el, ctx) => {
     let users = (await get('/api/users')).users;
@@ -480,24 +549,29 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     const draw=()=>{
       const agents=users.filter((u)=>u.role==='agent'), members=users.filter((u)=>u.role==='user');
       $('#agentCount',el).textContent=agents.length;$('#directUserCount',el).textContent=members.length;
-      $('#agentRows',el).innerHTML=`<div class="table-wrap"><table><thead><tr><th>ID</th><th>Agent</th><th>Team</th><th>Numbers</th><th>SMS today</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>${agents.map((u)=>`<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}</td><td>${members.filter((v)=>v.parent_id===u.id).length}</td><td>${fmt(u.nums)}</td><td>${fmt(u.today)}</td><td>${money(u.balance)}</td><td><button class="pill ${u.is_active?'ok':'bad'}" data-agent-action="toggle">${u.is_active?'Active':'Disabled'}</button></td><td><button class="btn small ghost" data-agent-action="rates">Set rates</button></td></tr>`).join('')}</tbody></table>${agents.length?'':'<div class="empty">No agents yet.</div>'}</div>`;
-      $('#agentUserRows',el).innerHTML=`<div class="table-wrap"><table><thead><tr><th>ID</th><th>User</th><th>Under agent</th><th>Numbers</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>${members.map((u)=>`<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}</td><td>${esc(u.agent_name||'Direct user')}</td><td>${fmt(u.nums)}</td><td>${money(u.balance)}</td><td><span class="pill ${u.is_active?'ok':'bad'}">${u.is_active?'Active':'Disabled'}</span></td><td><button class="btn small ghost" data-agent-action="rates">Set rates</button></td></tr>`).join('')}</tbody></table>${members.length?'':'<div class="empty">No users yet.</div>'}</div>`;
+      $('#agentRows',el).innerHTML=`<div class="table-wrap"><table><thead><tr><th>ID</th><th>Agent</th><th>Team</th><th>Numbers</th><th>SMS today</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>${agents.map((u)=>`<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}</td><td>${members.filter((v)=>v.parent_id===u.id).length}</td><td>${fmt(u.nums)}</td><td>${fmt(u.today)}</td><td>${money(u.balance)}</td><td><button class="pill ${u.is_active?'ok':'bad'}" data-agent-action="toggle">${u.is_active?'Active':'Disabled'}</button></td><td class="row-actions"><button class="btn small earn-btn" data-agent-action="earn">+ Add earning</button> <button class="btn small ghost" data-agent-action="rates">Set rates</button></td></tr>`).join('')}</tbody></table>${agents.length?'':'<div class="empty">No agents yet.</div>'}</div>`;
+      $('#agentUserRows',el).innerHTML=`<div class="table-wrap"><table><thead><tr><th>ID</th><th>User</th><th>Under agent</th><th>Numbers</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>${members.map((u)=>`<tr data-id="${u.id}"><td>${u.id}</td><td>${esc(u.username)}${u.lb_hidden?' <span class="pill bad lb-tag">LB hidden</span>':''}</td><td>${esc(u.agent_name||'Direct user')}</td><td>${fmt(u.nums)}</td><td>${money(u.balance)}</td><td><span class="pill ${u.is_active?'ok':'bad'}">${u.is_active?'Active':'Disabled'}</span></td><td class="row-actions"><button class="btn small earn-btn" data-agent-action="earn">+ Add earning</button> <button class="btn small ghost" data-agent-action="lb">${u.lb_hidden?'Show LB':'Hide LB'}</button> <button class="btn small ghost" data-agent-action="rates">Set rates</button></td></tr>`).join('')}</tbody></table>${members.length?'':'<div class="empty">No users yet.</div>'}</div>`;
     };
     const refresh=async()=>{const d=await get('/api/users');if(!ctx.alive())return;users=d.users;draw();};draw();
     $('#agentCreate',el).onclick=(e)=>act(e.currentTarget,async()=>{const r=await post('/api/users',{username:$('#agentName',el).value.trim(),password:$('#agentPassword',el).value,role:'agent',parent_id:0});$('#agentName',el).value=$('#agentPassword',el).value='';ok(r.msg);await refresh();});
-    on(el,'click','[data-agent-action]',(e,b)=>{const u=users.find((x)=>x.id===+b.closest('tr').dataset.id);if(b.dataset.agentAction==='rates')ratesPanel(el,u).catch(bad);else act(b,async()=>{const r=await post('/api/user-action',{user_id:u.id,action:'toggle'});ok(r.msg);await refresh();});});
+    on(el,'click','[data-agent-action]',(e,b)=>{const u=users.find((x)=>x.id===+b.closest('tr').dataset.id);if(b.dataset.agentAction==='rates')ratesPanel(el,u).catch(bad);else if(b.dataset.agentAction==='earn')earningModal(u,refresh);else if(b.dataset.agentAction==='lb')act(b,async()=>{const r=await post('/api/user-action',{user_id:u.id,action:u.lb_hidden?'lb_show':'lb_hide'});ok(r.msg);await refresh();});else act(b,async()=>{const r=await post('/api/user-action',{user_id:u.id,action:'toggle'});ok(r.msg);await refresh();});});
   };
 
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** asks again (after a pause) when a request fails, e.g. Lamix rate limit, instead of giving up */
+  async function again(fn, tries = 4) {
+    for (let i = 1; ; i++) { try { return await fn(); } catch (e) { if (i >= tries || (e instanceof ApiErr && [401, 403].includes(e.status))) throw e; await nap(1500 * i); } }
+  }
   async function syncAll(prog) {
     const totals={ranges:0,numbers:0,added:0,removed:0,capped:false};
     for(const step of ['ranges','numbers']){
       let cursor='',page=0;
-      do{page++;if(prog)prog.textContent=`Syncing ${step}… page ${page}`;const r=await post('/api/admin/lamix',{step,cursor});cursor=r.next||'';if(step==='ranges')totals.ranges+=r.count;else{totals.numbers+=r.count;totals.added+=r.added;totals.removed+=r.removed||0;totals.capped=!!r.capped;}}while(cursor&&page<300);
+      do{page++;if(prog)prog.textContent=`Syncing ${step}… page ${page}`;if(page>1)await nap(400);const r=await again(()=>post('/api/admin/lamix',{step,cursor}));cursor=r.next||'';if(step==='ranges')totals.ranges+=r.count;else{totals.numbers+=r.count;totals.added+=r.added;totals.removed+=r.removed||0;totals.capped=!!r.capped;}}while(cursor&&page<300);
       if(cursor)throw new Error('Sync paused after 300 pages. Continue from Lamix settings if more pages are needed.');
     }
     const empty=(await get('/api/admin/ranges')).ranges.filter((r)=>r.lamix_id&&!r.hidden&&!r.pool_avail);let got=0,failed=0,why='';
-    for(const [i,r] of empty.entries()){if(prog)prog.textContent=`Requesting numbers… ${i+1}/${empty.length}: ${r.name}`;try{got+=(await post('/api/request-range',{range_id:r.id})).added||0;}catch(e){failed++;why=e.message;}}
-    if(prog)prog.textContent=`Done: Lamix has ${totals.numbers} numbers (${totals.ranges} ranges). ${totals.added} new added, ${totals.removed} old free numbers removed, ${got} received from requests.${totals.capped?' Warning: Lamix sent a full page (1000) and no more, so nothing was removed; the real total may be higher.':''}${failed?` ${failed} request(s) failed: ${why}`:''}`;
+    for(const [i,r] of empty.entries()){if(prog)prog.textContent=`Requesting numbers… ${i+1}/${empty.length}: ${r.name}`;try{if(i)await nap(700);got+=(await again(()=>post('/api/request-range',{range_id:r.id}),3)).added||0;}catch(e){failed++;why=e.message;}}
+    if(prog)prog.textContent=`Done: Lamix has ${totals.numbers} numbers (${totals.ranges} ranges). ${totals.added} new added, ${totals.removed} numbers Lamix no longer has were removed, ${got} received from requests.${totals.capped?' Warning: Lamix sent a full page (1000) and no more, so nothing was removed; the real total may be higher.':''}${failed?` ${failed} request(s) failed: ${why}`:''}`;
     ok('Sync finished.');return totals;
   }
 

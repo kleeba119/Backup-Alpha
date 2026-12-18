@@ -101,7 +101,7 @@ async function dashboard({ env, c, u }) {
   const bal = await env.DB.prepare('SELECT balance FROM users WHERE id = ?').bind(u.id).first();
   const out = { today, yesterday: yest, balance: round4(bal.balance), day };
   if (u.role === 'user' || u.role === 'agent') {
-    const n = await env.DB.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT range_id) AS r FROM numbers WHERE allocated_to = ?').bind(u.id).first();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT range_id) AS r FROM numbers WHERE allocated_to = ? AND status <> 'revoked'").bind(u.id).first();
     out.numbers = n.n; out.ranges = n.r;
   }
   if (u.role === 'admin') {
@@ -132,9 +132,9 @@ async function allocationSave({ env, body }) {
 async function rangesList({ env, u }) {
   const ranges = (await env.DB.prepare('SELECT id, name, country, price, pool_avail, lamix_id, requested_at FROM ranges ORDER BY name').all()).results;
   const rates = await ratesFor(env, [u.id, u.parent_id]);
-  const mine = {}; for (const r of (await env.DB.prepare('SELECT range_id, COUNT(*) AS n FROM numbers WHERE allocated_to = ? GROUP BY range_id').bind(u.id).all()).results) mine[r.range_id] = r.n;
+  const mine = {}; for (const r of (await env.DB.prepare("SELECT range_id, COUNT(*) AS n FROM numbers WHERE allocated_to = ? AND status <> 'revoked' GROUP BY range_id").bind(u.id).all()).results) mine[r.range_id] = r.n;
   let stock = null;
-  if (u.parent_id) { stock = {}; for (const r of (await env.DB.prepare('SELECT range_id, COUNT(*) AS n FROM numbers WHERE allocated_to = ? GROUP BY range_id').bind(u.parent_id).all()).results) stock[r.range_id] = r.n; }
+  if (u.parent_id) { stock = {}; for (const r of (await env.DB.prepare("SELECT range_id, COUNT(*) AS n FROM numbers WHERE allocated_to = ? AND status <> 'revoked' GROUP BY range_id").bind(u.parent_id).all()).results) stock[r.range_id] = r.n; }
   await unhideNewRanges(env);
   const t = now(), hidden = await selfHiddenIds(env);
   return {
@@ -177,7 +177,7 @@ async function myNumbers({ env, c, u, q }) {
   const stateJoin = " LEFT JOIN kv pref ON pref.k = 'number-state:' || n.allocated_to || ':' || n.id";
   const used = "COALESCE(CASE WHEN json_valid(pref.v) THEN json_extract(pref.v, '$.used') END,0)";
   const locked = "COALESCE(CASE WHEN json_valid(pref.v) THEN json_extract(pref.v, '$.locked') END,0)";
-  let where = 'n.allocated_to = ?'; const args = [u.id];
+  let where = "n.allocated_to = ? AND n.status <> 'revoked'"; const args = [u.id];
   if (rangeId) { where += ' AND n.range_id = ?'; args.push(rangeId); }
   const search = normNumber(q.q);
   if (search) { where += ' AND n.phone >= ? AND n.phone <= ?'; args.push(search, search + '~'); }
@@ -190,8 +190,8 @@ async function myNumbers({ env, c, u, q }) {
   const rows = (await env.DB.prepare(`SELECT n.id,n.phone,n.range_id,r.name AS range_name,r.country,${used} AS used,${locked} AS locked,
     (SELECT COUNT(*) FROM sms sm WHERE sm.user_id = n.allocated_to AND sm.number_id = n.id AND sm.day = ?) AS sms
     FROM numbers n JOIN ranges r ON r.id = n.range_id ${stateJoin} WHERE ${where} ORDER BY n.id DESC LIMIT ? OFFSET ?`).bind(day, ...args, lim, (page - 1) * lim).all()).results;
-  const counts = await env.DB.prepare(`SELECT COUNT(*) AS totalOwned,COALESCE(SUM(${used}=1),0) AS usedTotal,COALESCE(SUM(${locked}=1),0) AS lockedTotal FROM numbers n ${stateJoin} WHERE n.allocated_to = ?`).bind(u.id).first();
-  const received = await env.DB.prepare('SELECT COUNT(DISTINCT s.number_id) AS n FROM sms s JOIN numbers n ON n.id = s.number_id WHERE s.user_id = ? AND s.day = ? AND n.allocated_to = ?').bind(u.id, day, u.id).first();
+  const counts = await env.DB.prepare(`SELECT COUNT(*) AS totalOwned,COALESCE(SUM(${used}=1),0) AS usedTotal,COALESCE(SUM(${locked}=1),0) AS lockedTotal FROM numbers n ${stateJoin} WHERE n.allocated_to = ? AND n.status <> 'revoked'`).bind(u.id).first();
+  const received = await env.DB.prepare('SELECT COUNT(DISTINCT s.number_id) AS n FROM sms s JOIN numbers n ON n.id = s.number_id WHERE s.user_id = ? AND s.day = ? AND n.allocated_to = ? AND n.status <> \'revoked\'').bind(u.id, day, u.id).first();
   return { total,pages,page,...counts,rows:rows.map((r)=>({id:r.id,phone:r.phone,range_id:r.range_id,range:r.range_name,country:r.country,sms:r.sms,used:!!r.used,locked:!!r.locked})),receivedToday:received.n };
 }
 
@@ -206,7 +206,9 @@ async function inbox({ env, c, u, q }) {
 }
 async function payout({ env, c, u, q }) {
   const [from, to] = period(q.filter, c);
-
+  return payoutData(env, u, from, to);
+}
+async function payoutData(env, u, from, to) {
   const live = (await env.DB.prepare(`
     SELECT
       s.range_id,
@@ -253,7 +255,7 @@ async function payout({ env, c, u, q }) {
   }
   for (const h of history) {
     const hn = Number(h.n || 0);
-    if (hn <= 0) continue;
+    if (hn <= 0 && !Number(h.earn || 0)) continue;   // manual earnings may have no OTP count
     const k = key(h.range_name, h.country, h.price);
     const have = map.get(k);
     if (have) {
@@ -297,11 +299,11 @@ async function payout({ env, c, u, q }) {
 async function usersList({ env, c, u }) {
   const day = panelDate(now(), c);
   const sql = `SELECT x.id, x.username, x.role, x.parent_id, x.balance, x.is_active, p.username AS agent_name,
-      (SELECT COUNT(*) FROM numbers n WHERE n.allocated_to = x.id) AS nums, COALESCE((SELECT cnt FROM daily d WHERE d.day = ? AND d.user_id = x.id), 0) AS today
+      (SELECT COUNT(*) FROM numbers n WHERE n.allocated_to = x.id AND n.status <> 'revoked') AS nums, EXISTS(SELECT 1 FROM kv lb WHERE lb.k = 'lb-hidden:' || x.id) AS lb_hidden, COALESCE((SELECT cnt FROM daily d WHERE d.day = ? AND d.user_id = x.id), 0) AS today
       FROM users x LEFT JOIN users p ON p.id = x.parent_id WHERE `;
   const rows = u.role === 'admin' ? (await env.DB.prepare(sql + "1 = 1 ORDER BY x.id DESC").bind(day).all()).results
     : (await env.DB.prepare(sql + 'x.parent_id = ? ORDER BY x.id DESC').bind(day, u.id).all()).results;
-  return { users: rows.map((r) => ({ ...r, balance: round4(r.balance), can_delete:r.id!==u.id, can_toggle:r.id!==u.id })) };
+  return { users: rows.map((r) => ({ ...r, balance: round4(r.balance), lb_hidden: !!r.lb_hidden, can_delete:r.id!==u.id, can_toggle:r.id!==u.id })) };
 }
 async function userCreate({ env, u, body }) {
   const { username, password } = body; let role = u.role === 'admin' && body.role === 'admin' ? 'admin' : body.role === 'agent' ? 'agent' : 'user', parent = clamp(body.parent_id, 0, 1e9, 0);
@@ -322,6 +324,14 @@ async function userAction({ env, u, body }) {
     AND EXISTS (SELECT 1 FROM users victim WHERE victim.id=? AND victim.id<>? AND (victim.role<>'admin' OR victim.is_active=0 OR (SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1)>1))`;
   const ga=[u.id,t.id,t.id,u.id];
   switch (body.action) {
+    case 'lb_hide': case 'lb_show': {
+      if (u.role !== 'admin') fail('Admin only.', 403);
+      if (t.role !== 'user') fail('Only users appear on the leaderboard.');
+      await (body.action === 'lb_hide'
+        ? env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, '1')").bind('lb-hidden:' + t.id)
+        : env.DB.prepare('DELETE FROM kv WHERE k = ?').bind('lb-hidden:' + t.id)).run();
+      return { ok: true, msg: body.action === 'lb_hide' ? `${t.username} is now fully hidden from the leaderboard.` : `${t.username} is visible on the leaderboard again.` };
+    }
     case 'rename': {
       if (!validUsername(body.value)) fail('Username must be 3-50 letters, numbers, . _ -');
       try { await env.DB.prepare('UPDATE users SET username=? WHERE id=?').bind(body.value,t.id).run(); } catch (e) { if (/UNIQUE/i.test(String(e.message))) fail('That username already exists.'); throw e; }
@@ -414,6 +424,31 @@ async function importEarnings({ env, body }) {
     await env.DB.batch(st);
   }
   return { ...report, applied: true };
+}
+/* Manual earning (admin): written like an imported old earning, so it shows in the user's Payout Report, in Panel Report totals and in the balance. */
+async function manualEarning({ env, c, body }) {
+  const t = await env.DB.prepare("SELECT id, username, role, parent_id FROM users WHERE id = ?").bind(clamp(body.user_id, 1, 1e9, 0)).first();
+  if (!t || t.role === 'admin') fail('Account not found.', 404);
+  const amount = round4(+body.amount), qty = Math.max(0, Math.min(1e7, Math.round(+body.qty || 0))), today = panelDate(now(), c);
+  const day = String(body.day || today);
+  if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1e7) fail('Enter an earning amount (it cannot be 0).');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day + 'T00:00:00Z'))) fail('Pick a valid date.');
+  if (day > today) fail('The date cannot be in the future.');
+  const note = String(body.note || '').trim().slice(0, 60) || (amount < 0 ? 'Manual adjustment' : 'Manual earning');
+  const res = await env.DB.batch([
+    env.DB.prepare("INSERT INTO payout_history (user_id, agent_id, day, range_id, range_name, country, price, qty, earn, margin) VALUES (?,?,?,NULL,?,'',?,?,?,0)").bind(t.id, t.parent_id || 0, day, note, qty ? round4(amount / qty) : 0, qty, amount),
+    env.DB.prepare('INSERT INTO daily (day, user_id, cnt, earn, margin) VALUES (?,?,?,?,0) ON CONFLICT(day, user_id) DO UPDATE SET cnt = cnt + excluded.cnt, earn = earn + excluded.earn').bind(day, t.id, qty, amount),
+    env.DB.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').bind(amount, t.id),
+    env.DB.prepare('SELECT balance FROM users WHERE id = ?').bind(t.id),
+  ]);
+  const bal = res[3].results[0];
+  return { ok: true, balance: round4(bal.balance), msg: `${amount < 0 ? 'Adjustment' : 'Earning'} of $${Math.abs(amount).toFixed(4)} ${amount < 0 ? 'removed from' : 'added to'} ${t.username} (${day}).` };
+}
+async function userPayout({ env, c, q }) {
+  const t = await env.DB.prepare('SELECT id, username, role, balance FROM users WHERE id = ?').bind(clamp(q.user_id, 1, 1e9, 0)).first();
+  if (!t || t.role === 'admin') fail('Account not found.', 404);
+  const [from, to] = period(q.filter, c);
+  return { ...(await payoutData(env, t, from, to)), user: { id: t.id, username: t.username, role: t.role, balance: round4(t.balance) }, today: panelDate(now(), c) };
 }
 async function priceSet({ env, body }) {
   const ids = body.user_ids, entries = Object.entries(body.rates || {});
@@ -558,7 +593,7 @@ async function leaderboard({ env, c, u, q }) {
   if(t==='7days')from=addDays(today,-6);else if(t==='30days')from=addDays(today,-29);else if(t==='90days')from=addDays(today,-89);else if(t==='all')from='0000-00-00';
   if(/^\d{4}-\d{2}-\d{2}$/.test(q.start_date||'')&&/^\d{4}-\d{2}-\d{2}$/.test(q.end_date||'')){from=q.start_date;to=q.end_date;}
   const search=(q.search||'').trim().toLocaleLowerCase();
-  const sql="SELECT x.id,x.username,p.v AS profile,COALESCE((SELECT SUM(cnt) FROM daily d WHERE d.user_id=x.id AND d.day>=? AND d.day<=?),0) AS sms FROM users x LEFT JOIN kv p ON p.k='profile:' || x.id WHERE x.role='user' AND x.is_active=1 AND "+(u.parent_id?'x.parent_id=?':'x.parent_id IS NULL');
+  const sql="SELECT x.id,x.username,p.v AS profile,COALESCE((SELECT SUM(cnt) FROM daily d WHERE d.user_id=x.id AND d.day>=? AND d.day<=?),0) AS sms FROM users x LEFT JOIN kv p ON p.k='profile:' || x.id WHERE x.role='user' AND x.is_active=1 AND NOT EXISTS (SELECT 1 FROM kv lbh WHERE lbh.k='lb-hidden:' || x.id) AND "+(u.parent_id?'x.parent_id=?':'x.parent_id IS NULL');
   const team=(await env.DB.prepare(sql+' ORDER BY sms DESC,x.username LIMIT 500').bind(from,to,...(u.parent_id?[u.parent_id]:[])).all()).results;
   const rows=team.map((x)=>{const p=profileValue(x.profile),hidden=p.hide_leaderboard&&x.id!==u.id&&u.role!=='admin';return {id:hidden?null:x.id,username:hidden?'Hidden user':p.display_name||x.username,sms:x.sms,hidden};}).filter((x)=>!search||x.username.toLocaleLowerCase().includes(search)).slice(0,50);
   return {rows,from,to,today,me:u.id};
@@ -805,7 +840,7 @@ async function panelReport({ env, c, q }) {
     });
   }
   for (const h of history) {
-    if (Number(h.n) <= 0) continue;
+    if (Number(h.n) <= 0 && !Number(h.earn)) continue;   // manual earnings may have no OTP count
     const k = key(h.user_id, h.range_name, h.country, h.price);
     if (map.has(k)) {
       const existing = map.get(k);
@@ -900,6 +935,8 @@ const ROUTES = {
   'GET /api/admin/ranges': R(['admin'], adminRanges), 'POST /api/admin/range-price': R(['admin'], rangePrice), 'GET /api/admin/live': R(['admin'], adminLive),
   'POST /api/admin/allocation': R(['admin'], allocationSave),
   'POST /api/admin/import-earnings': R(['admin'], importEarnings),
+  'POST /api/admin/manual-earning': R(['admin'], manualEarning),
+  'GET /api/admin/user-payout': R(['admin'], userPayout),
   'POST /api/admin/price-set': R(['admin'], priceSet),
   'GET /api/admin/numbers': R(['admin'], adminNumbers),
   'GET /api/admin/settings': R(['admin'], settingsGet), 'POST /api/admin/settings': R(['admin'], settingsSave), 'POST /api/admin/lamix': R(['admin'], lamixStep),
@@ -908,7 +945,7 @@ const ROUTES = {
   'POST /api/allocate-prefix': R(['user', 'agent'], allocatePrefix), 'GET /api/export': R('*', exportFile),
   'GET /api/admin/panel-report': R(['admin'], panelReport),
   'GET /api/admin/panel-report-excel': R(['admin'], panelReportExcelData),
-  'GET /api/stock': R(['agent'], async ({ env, u }) => ({ stock: (await env.DB.prepare("SELECT n.range_id, r.name, COUNT(*) AS n FROM numbers n JOIN ranges r ON r.id = n.range_id WHERE n.allocated_to = ? GROUP BY n.range_id").bind(u.id).all()).results })),
+  'GET /api/stock': R(['agent'], async ({ env, u }) => ({ stock: (await env.DB.prepare("SELECT n.range_id, r.name, COUNT(*) AS n FROM numbers n JOIN ranges r ON r.id = n.range_id WHERE n.allocated_to = ? AND n.status <> 'revoked' GROUP BY n.range_id").bind(u.id).all()).results })),
 };
 
 async function currentUser(env, req) {

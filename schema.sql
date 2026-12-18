@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS numbers (
   agent_id INTEGER,                           -- set while the number belongs to an agent's stock / team
   lamix_ref TEXT,
   sms_count INTEGER NOT NULL DEFAULT 0,
-  last_sms_at INTEGER
+  last_sms_at INTEGER,
+  seen_at INTEGER                             -- last time a full Lamix sync listed this number
 );
 CREATE INDEX IF NOT EXISTS idx_numbers_pool ON numbers(range_id, status, agent_id);
 CREATE INDEX IF NOT EXISTS idx_numbers_owner ON numbers(allocated_to, range_id);

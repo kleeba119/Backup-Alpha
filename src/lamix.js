@@ -28,46 +28,64 @@ class LxError extends Error { constructor(msg, code = 0) { super(msg); this.code
 
 const baseUrl = (c) => (c.s.lx_base || 'https://panel.lamix.org/api/v1').replace(/\/+$/, '').replace(/\/(messages|sms|inbox|ranges|numbers)(\/[^/]*)?$/i, '').replace(/\/+$/, '');
 
-export async function lxRequest(c, method, path, body = {}, timeoutMs = 9000) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+
+/** One request to Lamix. A rate limit (429), a server hiccup (5xx) or a network failure is asked again
+ *  after a short wait instead of being reported as an error, so ranges and numbers are not silently missed. */
+export async function lxRequest(c, method, path, body = {}, timeoutMs = 9000, retries = 3) {
   const key = c.s.lx_key || '';
-  if (!key) throw new LxError('Lamix API key is not set. Add it in Admin > Lamix Settings.');
+  if (!key) throw new LxError('Lamix API key is not set. Add it in Admin > Lamix API.');
   const redact = (value) => String(value).replaceAll(key,'[redacted]').replaceAll(encodeURIComponent(key),'[redacted]');
   let url = /^https?:\/\//i.test(path) ? path : baseUrl(c) + '/' + path.replace(/^\/+/, '');
   if (!/^https:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(url)) throw new LxError('Lamix Base URL must start with https://');
   url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(key);
-  const init = { method, headers: { Accept: 'application/json', 'X-API-Key': key, Authorization: 'Bearer ' + key, 'User-Agent': 'AlphaPanel/1.0' }, signal: AbortSignal.timeout(timeoutMs) };
+  const init = { method, headers: { Accept: 'application/json', 'X-API-Key': key, Authorization: 'Bearer ' + key, 'User-Agent': 'AlphaPanel/1.0' } };
   if (method === 'GET') { if (Object.keys(body).length) url += '&' + new URLSearchParams(body).toString(); }
   else { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
-  let res, raw;
-  try { res = await fetch(url, init); raw = await res.text(); } catch (e) { throw new LxError('Could not reach Lamix (' + redact(e.message || e) + ').'); }
-  let data = null; try { data = JSON.parse(raw); } catch (e) { /* not json */ }
-  c.lastRaw = redact(raw).slice(0, 1500);
-  if (res.status < 200 || res.status >= 300) {
-    let why = data && typeof data === 'object' ? redact(data.message || data.error || '') : '';
-    if ((res.status === 401 || res.status === 403) && !why) why = 'API key rejected';
-    throw new LxError('Lamix returned HTTP ' + res.status + (why ? ': ' + why.slice(0, 160) : '') + '.', res.status);
+  const waits = [900, 2200, 4500];
+  for (let attempt = 0; ; attempt++) {
+    const again = attempt < retries;
+    let res, raw;
+    try { res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) }); raw = await res.text(); }
+    catch (e) { if (again) { await sleep(waits[attempt] || 4500); continue; } throw new LxError('Could not reach Lamix (' + redact(e.message || e) + ').'); }
+    if (RETRY_STATUS.has(res.status) && again) {
+      const ra = Number(res.headers.get('retry-after'));
+      await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 6000) : waits[attempt] || 4500);
+      continue;
+    }
+    let data = null; try { data = JSON.parse(raw); } catch (e) { /* not json */ }
+    c.lastRaw = redact(raw).slice(0, 1500);
+    if (res.status < 200 || res.status >= 300) {
+      let why = data && typeof data === 'object' ? redact(data.message || data.error || '') : '';
+      if ((res.status === 401 || res.status === 403) && !why) why = 'API key rejected';
+      if (res.status === 429 && !why) why = 'rate limit - too many requests';
+      throw new LxError('Lamix returned HTTP ' + res.status + (why ? ': ' + why.slice(0, 160) : '') + '.', res.status);
+    }
+    if (data === null && raw.trim() !== 'null') throw new LxError('Lamix did not return JSON. Check the Base URL in Lamix API settings.', 599);
+    if (data && !Array.isArray(data) && typeof data==='object' && (data.success===false || data.ok===false || ['error','failed','failure'].includes(String(data.status||'').toLowerCase()) || !!data.error)) {
+      const why = redact(data.message||data.error||'unsuccessful response');
+      if (again && /rate.?limit|too many|throttl/i.test(why)) { await sleep(waits[attempt] || 4500); continue; }
+      throw new LxError('Lamix rejected the request: '+why.slice(0,180),400);
+    }
+    return { status: res.status, data };
   }
-  if (data === null && raw.trim() !== 'null') throw new LxError('Lamix did not return JSON. Check the Base URL in Lamix Settings.', 599);
-  if (data && !Array.isArray(data) && typeof data==='object' && (data.success===false || data.ok===false || ['error','failed','failure'].includes(String(data.status||'').toLowerCase()) || !!data.error)) {
-    throw new LxError('Lamix rejected the request: '+redact(data.message||data.error||'unsuccessful response').slice(0,180),400);
-  }
-  return { status: res.status, data };
 }
 
 /** Try the saved path first, then the usual alternatives on 404/405; remembers the one that works. */
-export async function callWithFallback(env, c, key, body = {}, timeoutMs = 9000) {
+export async function callWithFallback(env, c, key, body = {}, timeoutMs = 9000, retries = 3) {
   if (!Object.hasOwn(DEFAULT_EP,key)) throw new LxError('Unknown Lamix endpoint.');
   const [, def] = DEFAULT_EP[key], method = configuredEndpoints(c)[key].method;
   const saved = c.s['lx_ep_' + key];
   const tries = c.s['lx_custom_'+key]==='1' ? [saved||def] : [...new Set([saved || def, def, ...(ALT[key]||[])])];
   for (const p of tries) {
     try {
-      const r = await lxRequest(c, method, p, body, timeoutMs);
+      const r = await lxRequest(c, method, p, body, timeoutMs, retries);
       if (p !== saved) { await setSetting(env, 'lx_ep_' + key, p).run(); c.s['lx_ep_' + key] = p; }
       return r;
     } catch (e) { if (![404, 405, 599].includes(e.code)) throw e; }
   }
-  throw new LxError('Lamix endpoint "' + key + '" was not found (HTTP 404). Check the Base URL in Lamix Settings.', 404);
+  throw new LxError('Lamix endpoint "' + key + '" was not found (HTTP 404). Check the Base URL in Lamix API settings.', 404);
 }
 
 /** Optional provider notification after local ownership is committed. A remote
@@ -155,7 +173,7 @@ export async function tick(env, c) {
   if (!won.meta.changes) return;
   let res = { new: 0, skipped: 0, total: 0 }, error = '';
   try {
-    const r = await callWithFallback(env, c, 'messages', { limit: 200 }, 7000);
+    const r = await callWithFallback(env, c, 'messages', { limit: 200 }, 7000, 1);
     let items = listFrom(r.data); if (!items.length && r.data && typeof r.data === 'object' && !isList(r.data) && (r.data.message || r.data.text)) items = [r.data];
     res.total = items.length;
     const kv = await env.DB.prepare("SELECT v FROM kv WHERE k = 'seen'").first();
@@ -200,21 +218,27 @@ async function autoSyncStep(env, c) {
   if (!every) return;
   const row = await env.DB.prepare("SELECT v FROM kv WHERE k = 'sync'").first();
   let st = row ? JSON.parse(row.v) : { phase: 'idle', at: 0, cursor: '' };
-  if (st.phase === 'idle') { if (now() - st.at < every) return; st = { phase: 'ranges', at: now(), cursor: '' }; }
+  if (st.phase === 'idle') { if (now() - st.at < every) return; st = { phase: 'ranges', at: now(), cursor: '', fails: 0 }; }
   if (st.phase === 'request') {
     const r = await env.DB.prepare("SELECT id FROM ranges WHERE id > ? AND pool_avail = 0 AND lamix_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kv WHERE k = 'self-hidden:' || ranges.id) ORDER BY id LIMIT 1").bind(+st.cursor || 0).first();
-    if (r) { st.cursor = String(r.id); await requestNumbers(env, c, r.id, +c.s.range_request_qty || 500).catch((e) => console.error('Auto request failed:', e.message)); }
-    else st = { phase: 'idle', at: now(), cursor: '' };
+    if (r) {
+      try { await requestNumbers(env, c, r.id, +c.s.range_request_qty || 500); st.cursor = String(r.id); st.rfails = 0; }
+      catch (e) {
+        console.error('Auto request failed:', e.message);
+        st.rfails = (st.rfails || 0) + 1;
+        if (st.rfails >= 3) { st.cursor = String(r.id); st.rfails = 0; }   // asked 3 times: move on to the next range
+      }
+    } else st = { phase: 'idle', at: now(), cursor: '', fails: 0 };
   } else try {
     const out = st.phase === 'ranges' ? await syncRangesStep(env, c, st.cursor) : await syncNumbersStep(env, c, st.cursor);
-    st.cursor = out.next || '';
+    st.cursor = out.next || ''; st.fails = 0;
     if (!st.cursor) { if (st.phase === 'ranges') st.phase = 'numbers'; else st.phase = 'request'; }
- } catch (e) {
+  } catch (e) {
+    // rate limit / network error: keep the same phase + cursor and ask the same page again on the next quiet tick
     console.error('Auto Sync failed:', e.message);
-    st.phase = 'idle';
-    st.at = now();
-    st.cursor = '';
-}
+    st.fails = (st.fails || 0) + 1;
+    if (st.fails >= 8) st = { phase: 'idle', at: now(), cursor: '', fails: 0 };
+  }
   await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('sync', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(st)).run();
 }
 
@@ -282,21 +306,28 @@ export async function syncNumbersStep(env, c, cursor) {
     ins.push(env.DB.prepare("INSERT INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?) ON CONFLICT(phone) DO UPDATE SET range_id = excluded.range_id WHERE numbers.range_id <> excluded.range_id AND numbers.allocated_to IS NULL AND numbers.agent_id IS NULL").bind(rid, num, ref || null));
   }
   for (let i = 0; i < ins.length; i += 90) for (const r of await env.DB.batch(ins.slice(i, i + 90))) added += r.meta.changes || 0;
-  await revive(env, flat.map(numberOf));
+  const listed = flat.map(numberOf).filter((p) => p.length >= 6 && p.length <= 15);
+  await revive(env, listed);
+  for (let i = 0; i < listed.length; i += 1000) await env.DB.prepare('UPDATE numbers SET seen_at = ? WHERE phone IN (SELECT value FROM json_each(?))').bind(now(), JSON.stringify(listed.slice(i, i + 1000))).run();
   await recountPool(env, [...touched]);
-  const seen = [...touched].map((rid) => env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v").bind('lx-seen:' + rid, String(startedAt)));
-  for (let i = 0; i < seen.length; i += 90) await env.DB.batch(seen.slice(i, i + 90));
-  // Last page: free numbers of ranges Lamix no longer lists leave the pool (numbers already given to users stay with them).
+  // Last page of a COMPLETE sync: numbers (free or already given to users) that Lamix no longer lists are switched off,
+  // so a range/number Lamix removed disappears from users' My Numbers too. A half-finished or failed sync never reaches this point.
   const capped = repeated && items.length >= 1000;
-  let removed = 0;
-  if (!next && !capped) {
-    removed = (await env.DB.prepare("UPDATE numbers SET status='revoked' WHERE status='available' AND allocated_to IS NULL AND agent_id IS NULL AND range_id IN (SELECT r.id FROM ranges r WHERE r.lamix_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kv s WHERE s.k = 'lx-seen:' || r.id AND CAST(s.v AS INTEGER) >= ?))").bind(startedAt).run()).meta.changes || 0;
+  let removed = 0, removedUsers = 0;
+  if (!next && !capped && total > 0) {
+    const lamixRange = 'range_id IN (SELECT id FROM ranges WHERE lamix_id IS NOT NULL)';
+    const unseen = '(seen_at IS NULL OR seen_at < ?)';
+    removed = (await env.DB.prepare(`UPDATE numbers SET status='revoked' WHERE status='available' AND allocated_to IS NULL AND agent_id IS NULL AND ${unseen} AND ${lamixRange}`).bind(startedAt).run()).meta.changes || 0;
+    // Safety: if Lamix lists none of the numbers we handed out, its API simply does not list assigned numbers - then leave users alone.
+    const held = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(seen_at >= ?),0) AS seen FROM numbers WHERE status='allocated'").bind(startedAt).first();
+    if (!held.n || held.seen > 0) removedUsers = (await env.DB.prepare(`UPDATE numbers SET status='revoked' WHERE status='allocated' AND ${unseen} AND ${lamixRange}`).bind(startedAt).run()).meta.changes || 0;
     await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
   }
   if (!next && capped) await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
-  return { count: total, added, removed, capped: !next && capped, next: next || null };
+  removed += removedUsers;
+  return { count: total, added, removed, removed_users: removedUsers, capped: !next && capped, next: next || null };
 }
-const revive = (env, phones) => env.DB.prepare("UPDATE numbers SET status='available' WHERE status='revoked' AND phone IN (SELECT value FROM json_each(?))").bind(JSON.stringify(phones)).run();
+const revive = (env, phones) => env.DB.prepare("UPDATE numbers SET status = CASE WHEN allocated_to IS NOT NULL THEN 'allocated' ELSE 'available' END WHERE status='revoked' AND phone IN (SELECT value FROM json_each(?))").bind(JSON.stringify(phones)).run();
 export async function recountPool(env, rangeIds) {
   const ids = [...new Set(rangeIds.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 90) {
@@ -326,7 +357,7 @@ export async function requestNumbers(env, c, rangeId, qty) {
     const rid = rl || rn ? (rl && byLid[rl]) || (rn && byName[rn.toLowerCase()]) || (rn && byLid[rn]) || 0 : range.id;
     if (!rid) continue;
     touched.add(rid);
-    ins.push(env.DB.prepare("INSERT INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?) ON CONFLICT(phone) DO UPDATE SET range_id = excluded.range_id WHERE numbers.range_id <> excluded.range_id AND numbers.allocated_to IS NULL AND numbers.agent_id IS NULL").bind(rid, num, (obj && pick(it, ['id', 'number_id', 'uuid'])) || num));
+    ins.push(env.DB.prepare("INSERT INTO numbers (range_id, phone, status, lamix_ref, seen_at) VALUES (?,?, 'available', ?, ?) ON CONFLICT(phone) DO UPDATE SET range_id = excluded.range_id, seen_at = excluded.seen_at WHERE numbers.range_id <> excluded.range_id AND numbers.allocated_to IS NULL AND numbers.agent_id IS NULL").bind(rid, num, (obj && pick(it, ['id', 'number_id', 'uuid'])) || num, now()));
   }
   let added = 0; for (let i = 0; i < ins.length; i += 90) for (const x of await env.DB.batch(ins.slice(i, i + 90))) added += x.meta.changes || 0;
   await revive(env, items.map((it) => normNumber(pick(it, ['number', 'phone_number', 'phone', 'msisdn']) || (typeof it === 'string' ? it : ''))));
