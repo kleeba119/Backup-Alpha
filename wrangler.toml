@@ -1,0 +1,8 @@
+name = "alpha-panel-turso"
+pages_build_output_dir = "public"
+compatibility_date = "2026-06-01"
+
+# Database: Turso (no D1 binding).
+# Set these two as encrypted secrets in Cloudflare Pages -> Settings -> Variables and Secrets:
+#   TURSO_DATABASE_URL   (libsql://....turso.io)
+#   TURSO_AUTH_TOKEN     (token with read AND write access)
