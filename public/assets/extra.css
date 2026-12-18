@@ -287,13 +287,13 @@ body.is-auth #app .login-box .btn { display: block; margin: 18px auto 0; min-wid
 }
 
 /* ============ My Numbers: smaller ranges card ============ */
-#app .number-ranges { padding: 12px 14px; }
-#app .number-ranges .page-toolbar { margin-bottom: 8px; }
+#app .number-ranges { padding: 15px 16px; }
+#app .number-ranges .page-toolbar { margin-bottom: 11px; }
 #app .number-ranges h2 { font-size: 12.5px; display: flex; align-items: center; gap: 7px; margin: 0; }
 #app .number-ranges .toolbar-title > .ico { width: 15px; height: 15px; }
 #app .number-ranges .badge { font-size: 10px; padding: 1px 8px; }
-#app .number-range-grid { gap: 7px; }
-#app .number-range-grid .range-chip { min-height: 32px; padding: 5px 9px; gap: 6px; font-size: 11px; border-radius: 10px; }
+#app .number-range-grid { gap: 9px; }
+#app .number-range-grid .range-chip { min-height: 37px; padding: 7px 10px; gap: 6px; font-size: 11px; border-radius: 10px; }
 #app .range-chip .range-identity { gap: 6px; }
 #app .range-chip .range-name { font-size: 11px; }
 #app .range-chip small { font-size: 10px; padding: 0 6px; }
@@ -301,8 +301,8 @@ body.is-auth #app .login-box .btn { display: block; margin: 18px auto 0; min-wid
 #app .range-chip .ico { width: 14px; height: 14px; }
 #app .range-chip .range-flag { font-size: 13px; }
 @media (max-width: 900px) {
-  #app #mainContent .number-range-grid { height: 190px !important; }
-  #app #mainContent .number-range-grid > .range-chip { min-height: 33px !important; }
+  #app #mainContent .number-range-grid { height: 215px !important; }
+  #app #mainContent .number-range-grid > .range-chip { min-height: 38px !important; }
 }
 
 /* ============ "Copied" bubble right above the copied item (0.8 s) ============ */
@@ -329,3 +329,29 @@ td.row-actions .btn { margin: 2px 4px 2px 0; }
 .earn-form { display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 12px; }
 .earn-form label { font-size: 12px; margin-top: 6px; }
 .earn-form .btn { margin-top: 12px; }
+
+/* ============ My Numbers: smaller heading + buttons ============ */
+#app .number-ranges h2, #app .number-toolbar .toolbar-title h2 { font-size: 13px !important; font-weight: 600; line-height: 1.3; }
+#app .number-toolbar { padding: 13px 16px; min-height: 0; gap: 10px; }
+#app .number-toolbar #nName { font-size: 13px !important; font-weight: 600; }
+#app .number-toolbar .badge, #app .number-toolbar #nTot { font-size: 10px !important; padding: 1px 8px !important; }
+#app .number-toolbar .toolbar-title svg { width: 15px !important; height: 15px !important; }
+#app .number-toolbar .toolbar-actions { gap: 6px; }
+#app .number-toolbar .toolbar-actions > input { width: 160px; max-width: 160px; height: 28px; padding: 4px 9px; font-size: 11px; border-radius: 7px; }
+#app .number-toolbar .toolbar-actions .btn, #app .number-toolbar .format-toggle { height: 28px; min-height: 0; min-width: 30px; padding: 3px 9px; font-size: 11px; border-radius: 7px; gap: 5px; line-height: 1.2; }
+#app .number-toolbar .toolbar-actions .btn .ico { width: 12px; height: 12px; }
+#app .number-toolbar .check-inline { height: 28px; padding: 3px 8px; font-size: 11px; border-radius: 7px; }
+#app .number-copy-tools .btn { height: 28px; min-height: 0; padding: 3px 9px; font-size: 11px; }
+
+/* selection bar (Transfer / Copy selected / Lock ...) */
+#app .number-selection-bar { padding: 7px 10px; min-height: 0; gap: 6px; margin-top: 12px; border-radius: 10px; }
+#app .number-selection-bar > span:first-child { font-size: 11px; }
+#app .number-selection-bar input { height: 28px; width: 160px; min-width: 120px; padding: 4px 9px; font-size: 11px; border-radius: 7px; }
+#app .selection-action { min-height: 0; height: 28px; padding: 3px 10px; font-size: 11px; gap: 5px; border-radius: 8px; line-height: 1.2; }
+#app .selection-action .ico { width: 12px; height: 12px; }
+#app .selection-clear { padding: 4px; }
+
+/* All / Fresh / Used / Received tabs */
+#app .number-tabs { padding: 2px; gap: 2px; border-radius: 9px; }
+#app .number-tabs .btn { min-height: 0; height: auto; padding: 4px 10px; font-size: 10.5px; border-radius: 6px; line-height: 1.3; }
+#app .number-results .check-inline { font-size: 11px; }
