@@ -380,6 +380,41 @@ async function ratesSave({ env, u, body }) {
   return { ok: true, msg: `Rates saved for ${t.username}.`, reprice: { kind: 'account', id: t.id, role: t.role } };
 }
 /* Price Set: one per-OTP price per range, applied to the chosen users. */
+/* Import earnings from the old panel: matched by username, safe to repeat (a row is only ever added once). */
+async function importEarnings({ env, body }) {
+  const rows = body.rows, payouts = body.mode === 'payouts', today = panelDate(now(), await loadCfg(env));
+  if (!Array.isArray(rows) || !rows.length || rows.length > 2000) fail('Paste between 1 and 2000 rows.');
+  const users = new Map((await env.DB.prepare("SELECT id, username, parent_id FROM users WHERE role <> 'admin'").all()).results.map((x) => [x.username.toLowerCase(), x]));
+  const keyOf = async (r) => 'imp:' + await sha256([payouts ? 'p' : 'e', r.username.toLowerCase(), r.day, r.range, r.qty, r.amount].join('|'));
+  const clean = [], missing = new Set();
+  for (const r of rows) {
+    const username = String(r.username || '').trim(), amount = round4(+r.amount), qty = Math.max(0, Math.round(+r.qty || 0)), day = String(r.day || today);
+    if (!username || !Number.isFinite(amount) || amount < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) fail(`Row for "${username || '?'}" has a bad username, date or amount.`);
+    const user = users.get(username.toLowerCase());
+    if (!user) { missing.add(username); continue; }
+    const row = { user, username, amount, qty, day, range: String(r.range || '').trim().slice(0, 100) || 'Previous panel earnings' };
+    row.key = await keyOf(row); clean.push(row);
+  }
+  const done = new Set((await env.DB.prepare('SELECT k FROM kv WHERE k IN (SELECT value FROM json_each(?))').bind(JSON.stringify(clean.map((r) => r.key))).all()).results.map((x) => x.k));
+  const fresh = clean.filter((r) => !done.has(r.key)), seen = new Set(), todo = fresh.filter((r) => !seen.has(r.key) && seen.add(r.key));
+  const total = { rows: todo.length, qty: todo.reduce((s, r) => s + r.qty, 0), amount: round4(todo.reduce((s, r) => s + r.amount, 0)) };
+  const report = { ok: true, applied: false, matched: clean.length, unmatched: [...missing], already_imported: clean.length - fresh.length, ...total };
+  if (!body.apply || !todo.length) return report;
+  const addBalance = body.add_balance !== false;
+  for (let i = 0; i < todo.length; i += 15) {
+    const st = [];
+    for (const r of todo.slice(i, i + 15)) {
+      if (!payouts) {
+        st.push(env.DB.prepare("INSERT INTO payout_history (user_id, agent_id, day, range_id, range_name, country, price, qty, earn, margin) VALUES (?,?,?,NULL,?,'',?,?,?,0)").bind(r.user.id, r.user.parent_id || 0, r.day, r.range, r.qty ? round4(r.amount / r.qty) : 0, r.qty, r.amount));
+        st.push(env.DB.prepare('INSERT INTO daily (day, user_id, cnt, earn, margin) VALUES (?,?,?,?,0) ON CONFLICT(day, user_id) DO UPDATE SET cnt = cnt + excluded.cnt, earn = earn + excluded.earn').bind(r.day, r.user.id, r.qty, r.amount));
+      }
+      if (payouts || addBalance) st.push(env.DB.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').bind(payouts ? -r.amount : r.amount, r.user.id));
+      st.push(env.DB.prepare('INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)').bind(r.key, String(now())));
+    }
+    await env.DB.batch(st);
+  }
+  return { ...report, applied: true };
+}
 async function priceSet({ env, body }) {
   const ids = body.user_ids, entries = Object.entries(body.rates || {});
   if (!Array.isArray(ids) || ids.length > 5000 || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) fail('Invalid users.');
@@ -864,6 +899,7 @@ const ROUTES = {
   'POST /api/allocate-to': R(['admin', 'agent'], allocateTo), 'POST /api/revoke': R(['admin', 'agent'], revokeFrom),
   'GET /api/admin/ranges': R(['admin'], adminRanges), 'POST /api/admin/range-price': R(['admin'], rangePrice), 'GET /api/admin/live': R(['admin'], adminLive),
   'POST /api/admin/allocation': R(['admin'], allocationSave),
+  'POST /api/admin/import-earnings': R(['admin'], importEarnings),
   'POST /api/admin/price-set': R(['admin'], priceSet),
   'GET /api/admin/numbers': R(['admin'], adminNumbers),
   'GET /api/admin/settings': R(['admin'], settingsGet), 'POST /api/admin/settings': R(['admin'], settingsSave), 'POST /api/admin/lamix': R(['admin'], lamixStep),
