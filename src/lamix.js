@@ -247,7 +247,10 @@ export async function syncRangesStep(env, c, cursor) {
 const numberOf = (it) => normNumber(pick(it, ['number', 'phone_number', 'phone', 'msisdn', 'num']) || (typeof it === 'string' || typeof it === 'number' ? String(it) : ''));
 export async function syncNumbersStep(env, c, cursor) {
   const paged = /^p:(\d+):(.*)$/.exec(cursor || ''), no = paged ? +paged[1] : 1, size = { per_page: 1000, limit: 1000 };
-  const got = await page(env, c, 'numbers', paged ? '' : cursor, paged ? { ...size, page: no } : size);
+  const stamp = (await env.DB.prepare("SELECT v FROM kv WHERE k='sync-start'").first())?.v;
+  const startedAt = !cursor ? now() : +stamp || now();
+  if (!cursor) await env.DB.prepare("INSERT INTO kv(k,v) VALUES('sync-start',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(String(startedAt)).run();
+  const got = await page(env, c, 'numbers', paged ? '' : cursor, paged ? { ...size, page: no, offset: (no - 1) * 1000 } : size);
   const items = got.items, first = JSON.stringify(items[0] ?? '').slice(0, 300);
   const repeated = !!paged && first === paged[2];   // API ignored ?page= and sent the same page again
   const next = got.next || (!repeated && (!cursor || paged) && items.length >= 100 ? `p:${no + 1}:${first}` : '');
@@ -281,7 +284,16 @@ export async function syncNumbersStep(env, c, cursor) {
   for (let i = 0; i < ins.length; i += 90) for (const r of await env.DB.batch(ins.slice(i, i + 90))) added += r.meta.changes || 0;
   await revive(env, flat.map(numberOf));
   await recountPool(env, [...touched]);
-  return { count: total, added, next: next || null };
+  const seen = [...touched].map((rid) => env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v").bind('lx-seen:' + rid, String(startedAt)));
+  for (let i = 0; i < seen.length; i += 90) await env.DB.batch(seen.slice(i, i + 90));
+  // Last page: free numbers of ranges Lamix no longer lists leave the pool (numbers already given to users stay with them).
+  const capped = repeated || (!next && items.length >= 1000);
+  let removed = 0;
+  if (!next && !capped) {
+    removed = (await env.DB.prepare("UPDATE numbers SET status='revoked' WHERE status='available' AND allocated_to IS NULL AND agent_id IS NULL AND range_id IN (SELECT r.id FROM ranges r WHERE r.lamix_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kv s WHERE s.k = 'lx-seen:' || r.id AND CAST(s.v AS INTEGER) >= ?))").bind(startedAt).run()).meta.changes || 0;
+    if (removed) await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
+  }
+  return { count: total, added, removed, capped: !next && capped, next: next || null };
 }
 const revive = (env, phones) => env.DB.prepare("UPDATE numbers SET status='available' WHERE status='revoked' AND phone IN (SELECT value FROM json_each(?))").bind(JSON.stringify(phones)).run();
 export async function recountPool(env, rangeIds) {

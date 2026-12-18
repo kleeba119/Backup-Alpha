@@ -489,15 +489,15 @@ $('#syncLamixClients', clientBox).onclick = async () => {
   };
 
   async function syncAll(prog) {
-    const totals={ranges:0,numbers:0,added:0};
+    const totals={ranges:0,numbers:0,added:0,removed:0,capped:false};
     for(const step of ['ranges','numbers']){
       let cursor='',page=0;
-      do{page++;if(prog)prog.textContent=`Syncing ${step}… page ${page}`;const r=await post('/api/admin/lamix',{step,cursor});cursor=r.next||'';if(step==='ranges')totals.ranges+=r.count;else{totals.numbers+=r.count;totals.added+=r.added;}}while(cursor&&page<300);
+      do{page++;if(prog)prog.textContent=`Syncing ${step}… page ${page}`;const r=await post('/api/admin/lamix',{step,cursor});cursor=r.next||'';if(step==='ranges')totals.ranges+=r.count;else{totals.numbers+=r.count;totals.added+=r.added;totals.removed+=r.removed||0;totals.capped=!!r.capped;}}while(cursor&&page<300);
       if(cursor)throw new Error('Sync paused after 300 pages. Continue from Lamix settings if more pages are needed.');
     }
     const empty=(await get('/api/admin/ranges')).ranges.filter((r)=>r.lamix_id&&!r.hidden&&!r.pool_avail);let got=0,failed=0,why='';
     for(const [i,r] of empty.entries()){if(prog)prog.textContent=`Requesting numbers… ${i+1}/${empty.length}: ${r.name}`;try{got+=(await post('/api/request-range',{range_id:r.id})).added||0;}catch(e){failed++;why=e.message;}}
-    if(prog)prog.textContent=`Done: ${totals.ranges} ranges, ${totals.numbers} numbers, ${totals.added} new numbers added, ${got} received from requests.${failed?` ${failed} request(s) failed: ${why}`:''}`;
+    if(prog)prog.textContent=`Done: Lamix has ${totals.numbers} numbers (${totals.ranges} ranges). ${totals.added} new added, ${totals.removed} old free numbers removed, ${got} received from requests.${totals.capped?' Warning: Lamix sent a full page (1000) and no more, so nothing was removed; the real total may be higher.':''}${failed?` ${failed} request(s) failed: ${why}`:''}`;
     ok('Sync finished.');return totals;
   }
 
