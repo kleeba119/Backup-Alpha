@@ -255,7 +255,7 @@ export async function syncNumbersStep(env, c, cursor) {
   const repeated = !!paged && first === paged[2];   // API ignored ?page= and sent the same page again
   const next = got.next || (!repeated && (!cursor || paged) && items.length >= 100 ? `p:${no + 1}:${first}` : '');
   const flat = [];
-  for (const it of items) {
+  for (const it of repeated ? [] : items) {
     if (it && typeof it === 'object' && isList(it.numbers)) {                       // a range that carries its own numbers
       for (const n of it.numbers) { const row = typeof n === 'object' ? { ...n } : { number: n }; for (const k of ['range', 'range_id', 'range_name', 'country']) if (row[k] === undefined && it[k] !== undefined) row[k] = it[k]; if (row.range_id === undefined && it.id !== undefined) row.range_id = it.id; if (row.range_name === undefined && it.name !== undefined) row.range_name = it.name; flat.push(row); }
     } else flat.push(it);
@@ -279,7 +279,7 @@ export async function syncNumbersStep(env, c, cursor) {
     }
     const ref = typeof it === 'object' ? pick(it, ['id', 'number_id', 'uuid']) : '';
     touched.add(rid);
-    ins.push(env.DB.prepare("INSERT OR IGNORE INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?)").bind(rid, num, ref || null));
+    ins.push(env.DB.prepare("INSERT INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?) ON CONFLICT(phone) DO UPDATE SET range_id = excluded.range_id WHERE numbers.range_id <> excluded.range_id AND numbers.allocated_to IS NULL AND numbers.agent_id IS NULL").bind(rid, num, ref || null));
   }
   for (let i = 0; i < ins.length; i += 90) for (const r of await env.DB.batch(ins.slice(i, i + 90))) added += r.meta.changes || 0;
   await revive(env, flat.map(numberOf));
@@ -287,12 +287,13 @@ export async function syncNumbersStep(env, c, cursor) {
   const seen = [...touched].map((rid) => env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v").bind('lx-seen:' + rid, String(startedAt)));
   for (let i = 0; i < seen.length; i += 90) await env.DB.batch(seen.slice(i, i + 90));
   // Last page: free numbers of ranges Lamix no longer lists leave the pool (numbers already given to users stay with them).
-  const capped = repeated || (!next && items.length >= 1000);
+  const capped = repeated && items.length >= 1000;
   let removed = 0;
   if (!next && !capped) {
     removed = (await env.DB.prepare("UPDATE numbers SET status='revoked' WHERE status='available' AND allocated_to IS NULL AND agent_id IS NULL AND range_id IN (SELECT r.id FROM ranges r WHERE r.lamix_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kv s WHERE s.k = 'lx-seen:' || r.id AND CAST(s.v AS INTEGER) >= ?))").bind(startedAt).run()).meta.changes || 0;
-    if (removed) await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
+    await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
   }
+  if (!next && capped) await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
   return { count: total, added, removed, capped: !next && capped, next: next || null };
 }
 const revive = (env, phones) => env.DB.prepare("UPDATE numbers SET status='available' WHERE status='revoked' AND phone IN (SELECT value FROM json_each(?))").bind(JSON.stringify(phones)).run();
@@ -313,16 +314,24 @@ export async function requestNumbers(env, c, rangeId, qty) {
   const r = await callWithFallback(env, c, 'sign', { range_id: lid, range: lid, rangeId: lid, range_name: range.name, quantity: qty, count: qty, qty, amount: qty, limit: qty, number_count: qty }, 25000);
   let items = listFrom(r.data);
   if (!items.length && r.data && typeof r.data === 'object') for (const k of ['number', 'phone', 'phone_number', 'msisdn']) if (r.data[k]) { items = [r.data]; break; }
-  const ins = [];
+  const byLid = {}, byName = {};
+  for (const x of (await env.DB.prepare('SELECT id, lamix_id, name FROM ranges').all()).results) { if (x.lamix_id) byLid[x.lamix_id] = x.id; byName[x.name.toLowerCase()] = x.id; }
+  const ins = [], touched = new Set([range.id]);
   for (const it of items) {
     const num = normNumber(pick(it, ['number', 'phone_number', 'phone', 'msisdn']) || (typeof it === 'string' ? it : ''));
     if (num.length < 6 || num.length > 15) continue;
-    ins.push(env.DB.prepare("INSERT OR IGNORE INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?)").bind(range.id, num, (typeof it === 'object' && pick(it, ['id', 'number_id', 'uuid'])) || num));
+    const obj = it && typeof it === 'object';
+    const rl = obj ? pick(it, ['range_id', 'rangeId', 'range_uuid', 'group_id']) : '', rn = obj ? pick(it, ['range_name', 'range', 'group', 'group_name', 'prefix', 'name_range']) : '';
+    // A number that names its own range goes there. Only numbers without range info belong to the requested range.
+    const rid = rl || rn ? (rl && byLid[rl]) || (rn && byName[rn.toLowerCase()]) || (rn && byLid[rn]) || 0 : range.id;
+    if (!rid) continue;
+    touched.add(rid);
+    ins.push(env.DB.prepare("INSERT INTO numbers (range_id, phone, status, lamix_ref) VALUES (?,?, 'available', ?) ON CONFLICT(phone) DO UPDATE SET range_id = excluded.range_id WHERE numbers.range_id <> excluded.range_id AND numbers.allocated_to IS NULL AND numbers.agent_id IS NULL").bind(rid, num, (obj && pick(it, ['id', 'number_id', 'uuid'])) || num));
   }
   let added = 0; for (let i = 0; i < ins.length; i += 90) for (const x of await env.DB.batch(ins.slice(i, i + 90))) added += x.meta.changes || 0;
   await revive(env, items.map((it) => normNumber(pick(it, ['number', 'phone_number', 'phone', 'msisdn']) || (typeof it === 'string' ? it : ''))));
   await env.DB.prepare('UPDATE ranges SET requested_at = ? WHERE id = ?').bind(now(), rangeId).run();
-  await recountPool(env, [rangeId]);
+  await env.DB.prepare("UPDATE ranges SET pool_avail = (SELECT COUNT(*) FROM numbers n WHERE n.range_id = ranges.id AND n.status = 'available' AND n.agent_id IS NULL)").run();
   return added;
 }
 export const lxMessage = (e) => (e instanceof LxError || e instanceof Error ? e.message : String(e));
