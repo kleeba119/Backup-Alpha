@@ -9,21 +9,20 @@
 <script>
 try {
   var t = localStorage.getItem('rooh_theme');
-  if (/^(dark-space|metal-(graphite|silver|amber|cobalt))$/.test(t)) document.documentElement.setAttribute('data-theme', t);
+  if (t) document.documentElement.setAttribute('data-theme', t);
 } catch(e) {}
 </script>
 
-<link rel="stylesheet" href="assets/style.css?v=20261219-1">
-<link rel="stylesheet" href="assets/extra.css?v=20261219-1">
-<link rel="stylesheet" href="assets/reference-layout.css?v=20261219-1">
-<link rel="stylesheet" href="assets/skeuo.css?v=20261219-1">
+<link rel="stylesheet" href="assets/style.css?v=20261217-4">
+<link rel="stylesheet" href="assets/extra.css?v=20261217-4">
+<link rel="stylesheet" href="assets/reference-layout.css?v=20261217-4">
 
-<script defer src="assets/data.js?v=20261219-1"></script>
+<script defer src="assets/data.js?v=1"></script>
 <script defer src="assets/countries.js?v=20261216-13"></script>
 <script defer src="assets/ui-icons.js?v=20261207-3"></script>
 <script defer src="assets/quotes.js?v=1"></script>
 <script defer src="assets/database-settings.js?v=20261218-2"></script>
-<script defer src="assets/app.js?v=20261218-6"></script>
+<script defer src="assets/app.js?v=20261218-5"></script>
 
 </head>
 <body class="is-auth">

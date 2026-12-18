@@ -71,7 +71,7 @@
   const NAV = {
     user: [['dashboard', 'Dashboard', 'dashboard'], ['payout', 'Payout Report', 'chart'], ['allocate', 'Self Allocate', 'sparkles'], ['inbox', 'SMS Inbox', 'mail'], ['numbers', 'My Numbers', 'signal'], ['cli', 'CLI Lookup', 'search'], ['transfer', 'Transfer Numbers', 'swap'], ['leaderboard', 'Leaderboard', 'trophy'], ['settings', 'My Settings', 'user']],
     agent: [['dashboard', 'Dashboard', 'dashboard'], ['team', 'My Team', 'users'], ['payout', 'Payout Report', 'chart'], ['allocate', 'Self Allocate', 'sparkles'], ['inbox', 'SMS Inbox', 'mail'], ['numbers', 'My Numbers', 'signal'], ['cli', 'CLI Lookup', 'search'], ['settings', 'My Settings', 'user']],
-    admin: [['dashboard', 'Admin Dashboard', 'dashboard'], ['agents', 'Agents', 'users'], ['ranges', 'Lamix Numbers', 'plug'], ['allocation', 'Allocation', 'sparkles'], ['syncRanges', 'Sync Ranges', 'refresh'], ['priceSet', 'Price Set', 'chart'], ['importEarnings', 'Import Earnings', 'chart'], ['panelReport', 'Panel Report', 'chart'], ['live', 'Live OTP', 'message'], ['lamix', 'Settings', 'settings'], ['settings', 'My Settings', 'user']],
+    admin: [['dashboard', 'Admin Dashboard', 'dashboard'], ['agents', 'Agents', 'users'], ['ranges', 'Lamix Numbers', 'plug'], ['allocation', 'Allocation', 'sparkles'], ['syncRanges', 'Sync Ranges', 'refresh'], ['priceSet', 'Price Set', 'chart'], ['panelReport', 'Panel Report', 'chart'], ['live', 'Live OTP', 'message'], ['lamix', 'Settings', 'settings'], ['settings', 'My Settings', 'user']],
   };
   function shell() {
     document.body.className = 'has-shell role-' + me.role;
@@ -546,39 +546,6 @@ $('#syncLamixClients', clientBox).onclick = async () => {
     $('#srSync', el).onclick = (e) => act(e.currentTarget, async () => { const prog = $('#srProgress', el); await syncAll(prog); await reload();
       });
     ctx.every(() => reload().catch(() => {}), 60000);
-  };
-
-  PAGES.importEarnings = async (el, ctx) => {
-    el.innerHTML = `${backLink()}<div class="card"><h2>Import Earnings</h2><p class="muted">Create the same usernames first. Paste rows copied from the old database (with the column names row). Nothing is saved until you press Import.</p>
-      <div class="page-toolbar"><select id="ieMode" aria-label="Type"><option value="earnings">Earnings (adds to Payout Report and balance)</option><option value="payouts">Already paid (reduces balance only)</option></select><input id="ieDay" type="date" aria-label="Date for rows without a date (empty = today)" title="Date for rows without a date (empty = today)"></div>
-      <textarea id="ieText" rows="8" placeholder="username,sms,earning&#10;mario,120,1.5&#10;..." aria-label="Old data"></textarea>
-      <div id="ieMap" class="page-toolbar"></div><label class="check-inline"><input type="checkbox" id="ieBal" checked> Also add to user balance</label>
-      <div class="page-toolbar"><button class="btn small ghost" id="iePrev">Check</button><button class="btn small" id="ieGo" disabled>Import</button></div><p id="ieOut" class="muted" role="status"></p></div>`;
-    const FIELDS = [['username', 'User', /user|name|account/i], ['amount', 'Amount', /earn|amount|payout|paid|total|usd|balance/i], ['qty', 'OTPs', /sms|otp|qty|count|cnt|messages/i], ['day', 'Date', /day|date/i], ['range', 'Range', /range/i]];
-    const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')); return Number.isFinite(n) ? n : 0; };
-    const split = (line, d) => { const out = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const ch = line[i]; if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; } else if (ch === d && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); };
-    const parse = (text) => {
-      text = text.trim(); if (!text) return { cols: [], rows: [] };
-      if (/^[\[{]/.test(text)) { let data = JSON.parse(text); data = Array.isArray(data) ? data : [data]; const cols = [...new Set(data.flatMap((o) => Object.keys(o)))]; return { cols, rows: data.map((o) => cols.map((c) => o[c] ?? '')) }; }
-      const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^[-+|\s]+$/.test(l)), first = lines[0];
-      const d = first.includes('\t') ? '\t' : first.includes('|') ? '|' : first.includes(';') && !first.includes(',') ? ';' : ',';
-      const grid = lines.map((l) => split(d === '|' ? l.replace(/^\||\|$/g, '') : l, d));
-      return { cols: grid[0], rows: grid.slice(1) };
-    };
-    let parsed = { cols: [], rows: [] };
-    const mapping = () => Object.fromEntries(FIELDS.map(([k]) => [k, +$(`#ieC_${k}`, el).value]));
-    const build = () => { const m = mapping(), day = $('#ieDay', el).value; return parsed.rows.map((r) => ({ username: r[m.username], amount: num(r[m.amount]), qty: m.qty >= 0 ? num(r[m.qty]) : 0, day: m.day >= 0 && r[m.day] ? String(r[m.day]).slice(0, 10) : day || '', range: m.range >= 0 ? r[m.range] : '' })); };
-    const send = (apply) => post('/api/admin/import-earnings', { mode: $('#ieMode', el).value, rows: build(), apply, add_balance: $('#ieBal', el).checked });
-    $('#iePrev', el).onclick = (e) => act(e.currentTarget, async () => {
-      try { parsed = parse($('#ieText', el).value); } catch { throw new Error('Could not read the pasted data.'); }
-      if (!parsed.cols.length || !parsed.rows.length) throw new Error('Paste the column names row and at least one data row.');
-      const used = new Set();
-      $('#ieMap', el).innerHTML = FIELDS.map(([k, label, rx]) => { let idx = parsed.cols.findIndex((c, i) => rx.test(c) && !used.has(i) && !(k === 'username' && /range/i.test(c))); if (idx >= 0 && k !== 'amount') used.add(idx); if (idx < 0 && k === 'amount') idx = -1; return `<label>${label} <select id="ieC_${k}">${k === 'username' || k === 'amount' ? '' : '<option value="-1">(none)</option>'}${parsed.cols.map((c, i) => `<option value="${i}" ${i === idx ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`; }).join('');
-      const r = await send(false);
-      $('#ieOut', el).textContent = `${r.matched} rows match users (${r.rows} new, ${r.already_imported} already imported). Total ${r.qty} OTPs, $${r.amount}.${r.unmatched.length ? ' No account for: ' + r.unmatched.slice(0, 20).join(', ') + '.' : ''} Check the column choices above, then press Import.`;
-      $('#ieGo', el).disabled = !r.rows;
-    });
-    $('#ieGo', el).onclick = (e) => act(e.currentTarget, async () => { if (!confirm('Import these rows now?')) return; const r = await send(true); $('#ieOut', el).textContent = `Imported ${r.rows} rows ($${r.amount}). Press Check again to confirm nothing is left.`; $('#ieGo', el).disabled = true; ok('Imported.'); });
   };
 
   PAGES.priceSet = async (el, ctx) => {
