@@ -1,8 +1,13 @@
-name = "alpha-panel-turso"
-pages_build_output_dir = "public"
+name = "alpha-panel"
+main = "src/worker.js"
 compatibility_date = "2026-06-01"
 
-# Database: Turso (no D1 binding).
-# Set these two as encrypted secrets in Cloudflare Pages -> Settings -> Variables and Secrets:
-#   TURSO_DATABASE_URL   (libsql://....turso.io)
-#   TURSO_AUTH_TOKEN     (token with read AND write access)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Database: Turso (no D1). Add these as encrypted Secrets in Cloudflare
+# (Worker -> Settings -> Variables and Secrets):
+#   TURSO_DATABASE_URL   libsql://....turso.io
+#   TURSO_AUTH_TOKEN     token with read AND write access

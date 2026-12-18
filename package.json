@@ -3,8 +3,8 @@
   "version": "2.0.0",
   "private": true,
   "scripts": {
-    "test": "node --no-warnings test/smoke.mjs",
-    "deploy": "wrangler pages deploy public --project-name alpha-panel-turso"
+    "test": "node --no-warnings test/smoke.mjs && node --no-warnings test/worker.mjs",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": { "wrangler": "^4" }
 }
