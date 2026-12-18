@@ -835,6 +835,16 @@ async function panelReportExcelData({ env, c, q }) {
 /* ---------------- router ---------------- */
 const R = (roles, fn) => ({ roles, fn });
 const ROUTES = {
+  'GET /api/admin/historical-earnings': R(['admin'], async ({ env }) => {
+  const daily = await env.DB.prepare(
+    'SELECT username, day, earnings FROM archived_daily_earnings ORDER BY day DESC, username'
+  ).all();
+
+  return {
+    ok: true,
+    records: daily.results || []
+  };
+}),
   'GET /api/admin/lamix/range-audit': R(['admin'], async ({ env }) => {
     const row = await env.DB.prepare(
         "SELECT v FROM settings WHERE k = 'lx_range_sync_audit'"
